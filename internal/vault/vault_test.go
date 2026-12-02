@@ -648,3 +648,25 @@ func TestPluginRecipientComment(t *testing.T) {
 		t.Fatalf("got %q, %v", got, err)
 	}
 }
+
+// A metadata file that does not parse costs its description, nothing more.
+func TestBadMetadata(t *testing.T) {
+	v := initPlain(t)
+	if _, err := v.Set("X", []byte("value"), SetOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(v.metaPath("X", Private), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ss, err := v.List()
+	if err != nil || len(ss) != 1 || !ss[0].BadMeta {
+		t.Fatalf("List = %+v, %v", ss, err)
+	}
+	desc := "repaired"
+	if s, err := v.Set("X", []byte("value"), SetOptions{Description: &desc}); err != nil || s.Description != desc {
+		t.Fatalf("Set = %+v, %v", s, err)
+	}
+	if ss, _ := v.List(); ss[0].BadMeta || ss[0].Description != desc {
+		t.Fatalf("List after Set = %+v", ss)
+	}
+}

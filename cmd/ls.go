@@ -46,6 +46,9 @@ func newLsCmd() *cobra.Command {
 			}
 			entries := make([]lsEntry, 0, len(secrets))
 			for _, s := range secrets {
+				if s.BadMeta {
+					fmt.Fprintf(c.ErrOrStderr(), "broker: %s's metadata file does not parse; set it again with --desc to repair it\n", s.Name)
+				}
 				var st grantState
 				if krErr == nil {
 					if st, err = lookupGrant(kr, v, s.Name); err != nil {

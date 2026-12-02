@@ -63,6 +63,9 @@ type Secret struct {
 	Description string    `json:"description"`
 	Created     time.Time `json:"created"`
 	Updated     time.Time `json:"updated"`
+	// BadMeta means its metadata file does not parse, so the fields above
+	// are empty.
+	BadMeta bool `json:"-"`
 }
 
 // meta is the <NAME>.json file beside each value.
@@ -70,6 +73,8 @@ type meta struct {
 	Description string    `json:"description"`
 	Created     time.Time `json:"created"`
 	Updated     time.Time `json:"updated"`
+	// bad marks metadata that did not parse.
+	bad bool
 }
 
 // Vault is an initialized vault on disk.
@@ -509,11 +514,13 @@ func (v *Vault) secret(name string, t Tier) (Secret, error) {
 	if err != nil {
 		return Secret{}, err
 	}
-	return Secret{Name: name, Tier: t, Description: m.Description, Created: m.Created, Updated: m.Updated}, nil
+	return Secret{Name: name, Tier: t, Description: m.Description, Created: m.Created, Updated: m.Updated, BadMeta: m.bad}, nil
 }
 
 // readMeta reads name's metadata. A missing file is empty metadata, so a
-// value copied in by hand still works.
+// value copied in by hand still works, and so is one that does not parse (a
+// hand edit gone wrong): the value is fine, and one bad description must not
+// take ls, backup and grant down with it.
 func (v *Vault) readMeta(name string, t Tier) (meta, error) {
 	var m meta
 	data, err := os.ReadFile(v.metaPath(name, t))
@@ -523,8 +530,8 @@ func (v *Vault) readMeta(name string, t Tier) (meta, error) {
 	if err != nil {
 		return m, err
 	}
-	if err := json.Unmarshal(data, &m); err != nil {
-		return m, fmt.Errorf("%s: %w", v.metaPath(name, t), err)
+	if json.Unmarshal(data, &m) != nil {
+		return meta{bad: true}, nil
 	}
 	return m, nil
 }
