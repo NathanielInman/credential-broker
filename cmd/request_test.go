@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -29,7 +30,7 @@ import (
 const (
 	// envWindow makes the test binary a fake request window that acts
 	// out a script: steps separated by ";", run when the request arrives
-	// ("approve", "deny", "for=SECS", "close", "wait") or answer prompts
+	// ("approve", "deny", "for=SECS", "crash", "wait") or answer prompts
 	// ("value=TEXT"), and "retry" approves again after a failed unlock.
 	envWindow = "BROKER_TEST_WINDOW"
 	// envWindowLog is where the fake window appends every message it gets.
@@ -108,8 +109,9 @@ func fakeWindow() int {
 				case "for":
 					n, _ := strconv.ParseInt(v, 10, 64)
 					enc.Encode(approval.Reply{Type: "for", For: n})
-				case "close":
-					return 0
+				case "crash":
+					fmt.Fprintln(os.Stderr, "libwebkit2gtk-4.1.so.0: cannot open shared object file")
+					return 127
 				}
 			}
 		case "prompt":
@@ -226,11 +228,34 @@ func TestRequestDenied(t *testing.T) {
 	}
 }
 
-func TestRequestClosedWindowDenies(t *testing.T) {
+// A window that dies (or never starts) is no answer: the human did not
+// deny anything, and the agent is told how to ask in a terminal.
+func TestRequestCrashedWindow(t *testing.T) {
 	grantVault(t)
-	useWindow(t, "close")
-	if _, stderr, code := runStdin(t, "", "request", "API_TOKEN"); code != 77 || errorCode(t, stderr) != "denied" {
+	useWindow(t, "crash")
+	_, stderr, code := runStdin(t, "", "request", "API_TOKEN")
+	if code != 77 || errorCode(t, lastLineString(stderr)+"\n") != "no_grant" || !strings.Contains(stderr, "nobody denied") ||
+		!strings.Contains(stderr, `"ask_human":"broker grant API_TOKEN --for 1h"`) {
 		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	// What the window said on its way out is not lost.
+	if !strings.Contains(stderr, "cannot open shared object file") {
+		t.Errorf("stderr: %s", stderr)
+	}
+	entries := auditLog(t, "--name", "API_TOKEN")
+	if e := entries[len(entries)-1]; e.Error != "no_grant" {
+		t.Errorf("audit entry %+v", e)
+	}
+}
+
+// What an agent writes is shown with nothing hidden in it.
+func TestRequestShowsHiddenCharacters(t *testing.T) {
+	grantVault(t)
+	log := useWindow(t, "deny")
+	runStdin(t, "", "exec", "--request", "--reason", "fine\u202eenif "+strings.Repeat("x", 2000), "API_TOKEN", "--", "sh", "-c", "a\n\x1bb")
+	req, _ := shown(t, log)
+	if !strings.HasPrefix(req.Reason, `fine\u{202e}enif `) || !strings.HasSuffix(req.Reason, "more characters)") || req.Command[2] != "a\n"+`\x1bb` {
+		t.Fatalf("window showed reason %.80q command %q", req.Reason, req.Command)
 	}
 }
 

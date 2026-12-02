@@ -2,9 +2,13 @@ package approval
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -89,13 +93,64 @@ func TestDeny(t *testing.T) {
 	}
 }
 
-func TestClosingTheWindowDenies(t *testing.T) {
+// The window says deny itself when the human closes it; one that just
+// ends has crashed.
+func TestWindowGoneIsNotADeny(t *testing.T) {
 	s, w := open(t, testRequest())
 	w.out.Close()
-	if err := s.Err(); !errors.Is(err, ErrDenied) {
-		t.Fatalf("got %v, want ErrDenied", err)
+	if err := s.Err(); !errors.Is(err, ErrClosed) || s.Trouble() == "" {
+		t.Fatalf("got %v, want ErrClosed", err)
 	}
 }
+
+// fakeRemote is a phone that has not answered yet.
+type fakeRemote struct {
+	bytes.Buffer
+	replies chan Reply
+}
+
+func (r *fakeRemote) Replies() <-chan Reply { return r.replies }
+
+// With a phone to answer on, a window that crashes does not end the
+// request.
+func TestWindowGoneLeavesTheRemote(t *testing.T) {
+	rm := &fakeRemote{replies: make(chan Reply)}
+	s, err := New(strings.NewReader(""), nopCloser{io.Discard}, testRequest(), rm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-s.Lost()
+	select {
+	case <-s.Done():
+		t.Fatalf("the request ended: %v", s.Err())
+	case <-time.After(50 * time.Millisecond):
+	}
+	rm.replies <- Reply{Type: "deny"}
+	if err := s.Err(); !errors.Is(err, ErrDenied) {
+		t.Fatalf("got %v, want the phone's deny", err)
+	}
+}
+
+// So does one that cannot even be started.
+func TestWindowThatCannotStart(t *testing.T) {
+	missing := exec.Command(filepath.Join(t.TempDir(), "no-such-dialog"))
+	s, err := Start(missing, testRequest(), &fakeRemote{replies: make(chan Reply)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-s.Lost()
+	if !strings.Contains(s.Trouble(), "start request window") {
+		t.Errorf("trouble %q", s.Trouble())
+	}
+	s.Finish("Granted", false)
+	if _, err := Start(exec.Command(missing.Path), testRequest()); err == nil {
+		t.Fatal("started a request nobody can answer")
+	}
+}
+
+type nopCloser struct{ io.Writer }
+
+func (nopCloser) Close() error { return nil }
 
 func TestTimeout(t *testing.T) {
 	req := testRequest()

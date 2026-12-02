@@ -24,6 +24,7 @@ import (
 	"github.com/NathanielInman/credential-broker/internal/config"
 	"github.com/NathanielInman/credential-broker/internal/paths"
 	"github.com/NathanielInman/credential-broker/internal/phone"
+	"github.com/NathanielInman/credential-broker/internal/plain"
 	"github.com/NathanielInman/credential-broker/internal/procinfo"
 	"github.com/NathanielInman/credential-broker/internal/vault"
 )
@@ -38,6 +39,9 @@ const requestGrace = 15 * time.Second
 // unlockAttempts bounds how often the window offers to retry a failed
 // unlock (a mistyped passphrase, an unplugged key).
 const unlockAttempts = 3
+
+// maxReason is how much of an agent's reason is shown, in characters.
+const maxReason = 1000
 
 // requestChoices are the shorter grant durations the window offers.
 var requestChoices = []time.Duration{5 * time.Minute, 15 * time.Minute, time.Hour, 4 * time.Hour}
@@ -185,6 +189,15 @@ func requestGrants(c *cobra.Command, v *vault.Vault, names []string, ttl time.Du
 	}
 	switch agenterr.Code(res.Error) {
 	case "":
+	case agenterr.NoGrant:
+		// The approver logged it. A terminal is the way that is left.
+		return &agenterr.Error{
+			Code:     agenterr.NoGrant,
+			Names:    missingNames,
+			Changed:  changed,
+			AskHuman: "broker grant " + strings.Join(missingNames, " ") + " --for " + shortDuration(ttl),
+			Message:  res.Message,
+		}
 	case agenterr.RequestTimeout:
 		return requestTimedOut(missingNames, ttl)
 	default:
@@ -478,20 +491,22 @@ func approve(req *requestFile, e *audit.Entry, stderr io.Writer) (requestResult,
 		return res, werr
 	}
 	home, _ := os.UserHomeDir()
+	// What broker did not write itself is shown with nothing in it that
+	// hides, reorders, or stands in for other text.
 	shown := approval.Request{
 		For:      req.For,
 		Choices:  durationChoices(ttl),
 		Deadline: req.Deadline,
-		Ancestry: ancestry,
-		Cwd:      cwd,
+		Ancestry: plain.Lines(ancestry),
+		Cwd:      plain.Line(cwd),
 		Home:     home,
-		Command:  req.Command,
+		Command:  plain.Texts(req.Command),
 		Zone:     string(v.Config().Zone()),
-		Reason:   req.Reason,
+		Reason:   plain.Cut(plain.Text(req.Reason), maxReason),
 	}
 	shown.Approve, shown.Device = approveBy(v.Config())
 	for _, s := range secrets {
-		shown.Secrets = append(shown.Secrets, approval.Secret{Name: s.Name, Description: s.Description, Changed: s.Changed, Expires: s.Expires})
+		shown.Secrets = append(shown.Secrets, approval.Secret{Name: s.Name, Description: plain.Line(s.Description), Changed: s.Changed, Expires: s.Expires})
 	}
 	var remotes []approval.Remote
 	var phoneUnlocks <-chan phone.Unlock
@@ -500,7 +515,7 @@ func approve(req *requestFile, e *audit.Entry, stderr io.Writer) (requestResult,
 	}
 	sess, err := approval.Start(dialog, shown, remotes...)
 	if err != nil {
-		return res, err
+		return res, requestErr(err)
 	}
 	if page != nil {
 		id := requestID()
@@ -510,6 +525,11 @@ func approve(req *requestFile, e *audit.Entry, stderr io.Writer) (requestResult,
 		defer clearPhones(p, v.Config(), id)
 	}
 
+	defer func() {
+		if t := sess.Trouble(); t != "" {
+			fmt.Fprintf(stderr, "broker: %s\n", t)
+		}
+	}()
 	id, via, err := unlockApproved(sess, v, shown.Approve, dialog != nil, phoneUnlocks)
 	if err != nil {
 		sess.Finish(finishText(err), true)
@@ -562,8 +582,22 @@ func unlockApproved(sess *approval.Session, v *vault.Vault, by string, window bo
 		if waitApprove {
 			approved = sess.Approved()
 		}
+		// A desktop approval counts only while the window is there to show
+		// what is approved.
+		lost := sess.Lost()
+		if !window {
+			lost = nil
+		}
 		select {
+		case <-lost:
+			window, waitApprove, local = false, false, nil
 		case u := <-local:
+			select {
+			case <-lost:
+				window, local = false, nil
+				continue
+			default:
+			}
 			local = nil
 			if u.err == nil {
 				return u.id, "desktop", nil
@@ -654,6 +688,8 @@ func finishText(err error) string {
 		return "Denied"
 	case errors.Is(err, approval.ErrTimeout):
 		return "Timed out"
+	case errors.Is(err, approval.ErrClosed):
+		return "The request window closed"
 	}
 	return unlockFailure(err)
 }
@@ -665,6 +701,8 @@ func requestErr(err error) error {
 		return agenterr.New(agenterr.Denied, "the human denied the request; do not ask again unless they say so")
 	case errors.Is(err, approval.ErrTimeout):
 		return agenterr.New(agenterr.RequestTimeout, "nobody answered the request window in time")
+	case errors.Is(err, approval.ErrClosed):
+		return agenterr.New(agenterr.NoGrant, "no request window: %v; nobody denied the request", err)
 	}
 	return err
 }

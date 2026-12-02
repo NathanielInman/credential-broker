@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,6 +25,9 @@ import (
 var (
 	// ErrDenied means the human pressed Deny or closed the window.
 	ErrDenied = errors.New("the human denied the request")
+	// ErrClosed means the window went away without an answer: it could not
+	// start, or it crashed. Nobody said no.
+	ErrClosed = errors.New("the request window closed unexpectedly")
 	// ErrTimeout means nobody answered before the request's deadline.
 	ErrTimeout = errors.New("nobody answered the request in time")
 )
@@ -110,8 +114,8 @@ const maxReply = 64 << 10
 
 // Remote is another place a request shows besides the window, such as
 // the phone page. It gets every message the window gets, one JSON line
-// per Write, and its replies count as the window's, except that a remote
-// going away is not a deny: a phone may close its page and come back.
+// per Write, and its replies count as the window's. A remote may go away
+// and come back: a phone may close its page and open it again.
 type Remote interface {
 	io.Writer
 	Replies() <-chan Reply
@@ -130,6 +134,12 @@ type Session struct {
 	done    chan struct{}
 	once    sync.Once
 	err     error
+
+	// lost is closed when the window went away without an answer, and
+	// output is the end of what it printed on stderr.
+	lost     chan struct{}
+	lostOnce sync.Once
+	output   *tail
 
 	mu       sync.Mutex
 	forSecs  int64
@@ -150,17 +160,57 @@ func Start(cmd *exec.Cmd, req Request, remotes ...Remote) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	output := &tail{}
+	cmd.Stderr = output
+	// Processes the window started may hold its stderr past its exit.
+	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("start request window: %w", err)
+		if len(remotes) == 0 {
+			return nil, fmt.Errorf("start request window: %w", err)
+		}
+		s, nerr := New(nil, nil, req, remotes...)
+		if nerr == nil {
+			fmt.Fprintf(output, "start request window: %v", err)
+			s.output = output
+			s.windowLost()
+		}
+		return s, nerr
 	}
 	s, err := New(out, in, req, remotes...)
 	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
+		if text := output.String(); text != "" {
+			err = fmt.Errorf("%w: %s", err, text)
+		}
 		return nil, err
 	}
-	s.cmd = cmd
+	s.cmd, s.output = cmd, output
 	return s, nil
+}
+
+// tail keeps the end of what is written to it.
+type tail struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+const tailSize = 2 << 10
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.buf = append(t.buf, p...)
+	if len(t.buf) > tailSize {
+		t.buf = append([]byte(nil), t.buf[len(t.buf)-tailSize:]...)
+	}
+	return len(p), nil
+}
+
+func (t *tail) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return strings.TrimSpace(string(t.buf))
 }
 
 // New runs a session over a window already connected to r and w, and on
@@ -176,10 +226,14 @@ func New(r io.Reader, w io.WriteCloser, req Request, remotes ...Remote) (*Sessio
 		approve: make(chan struct{}, 1),
 		values:  make(chan Reply, 1),
 		done:    make(chan struct{}),
+		lost:    make(chan struct{}),
 		forSecs: req.For,
 	}
 	if err := s.write(Message{Type: "request", Request: &req}); err != nil {
-		return nil, fmt.Errorf("request window: %w", err)
+		if len(remotes) == 0 {
+			return nil, fmt.Errorf("%w: %w", ErrClosed, err)
+		}
+		s.windowLost()
 	}
 	if r != nil {
 		go s.read(r)
@@ -213,15 +267,55 @@ func (s *Session) write(m Message) error {
 	for _, rm := range s.remotes {
 		_, _ = rm.Write(line)
 	}
-	if s.in == nil {
+	if s.in == nil || s.isLost() {
 		return nil
 	}
 	_, err = s.in.Write(line)
 	return err
 }
 
-// read routes the window's replies until it closes, which counts as a
-// deny: closing the window is how a human says no.
+// windowLost notes that the window went away without an answer. Where it
+// was the only place to answer, that ends the request; a remote may still
+// answer otherwise.
+func (s *Session) windowLost() {
+	s.lostOnce.Do(func() { close(s.lost) })
+	if len(s.remotes) == 0 {
+		s.end(ErrClosed)
+	}
+}
+
+// Lost is closed once the window has gone away without an answer. From
+// then on nothing on the desktop shows the request, so nothing there may
+// approve it.
+func (s *Session) Lost() <-chan struct{} { return s.lost }
+
+func (s *Session) isLost() bool {
+	select {
+	case <-s.lost:
+		return true
+	default:
+		return false
+	}
+}
+
+// Trouble is what went wrong with the window, for after Finish: "" unless
+// it went away without an answer.
+func (s *Session) Trouble() string {
+	if !s.isLost() {
+		return ""
+	}
+	text := ErrClosed.Error()
+	if s.output != nil {
+		if out := s.output.String(); out != "" {
+			text += ": " + out
+		}
+	}
+	return text
+}
+
+// read routes the window's replies until it ends. The window says deny
+// itself when the human closes it, so one that ends without that did not
+// get an answer.
 func (s *Session) read(r io.Reader) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 4096), maxReply)
@@ -234,7 +328,7 @@ func (s *Session) read(r io.Reader) {
 			return
 		}
 	}
-	s.end(ErrDenied)
+	s.windowLost()
 }
 
 // readRemote routes rm's replies until the request ends.
@@ -300,7 +394,8 @@ func (s *Session) end(err error) {
 }
 
 // Done is closed once the request is over without an approval: denied,
-// the window closed, or the deadline passed. Err says which.
+// the window gone with nowhere else to answer, or the deadline passed. Err
+// says which.
 func (s *Session) Done() <-chan struct{} { return s.done }
 
 // Err is why Done closed.
@@ -343,6 +438,8 @@ func (s *Session) Finish(text string, isErr bool) {
 	if s.in == nil {
 		return
 	}
+	// A window that ends now was told to.
+	s.lostOnce.Do(func() {})
 	if s.cmd == nil {
 		_ = s.in.Close()
 		return
