@@ -21,7 +21,7 @@ broker exec --request --reason "Deploying the grant-zone fix to the dev environm
 
 Prefer a terminal? `broker grant GITHUB_TOKEN DB_PASS --for 1h` does the same thing without the window.
 
-There's no server, no daemon, and no account. Secrets are plain [age](https://age-encryption.org) files on disk, grants live in memory with a timeout (the kernel keyring on Linux, plus a small in-memory agent for sandboxes; that agent alone on macOS and Windows), and every read lands in an audit log with the process tree that asked for it.
+There's no server, no daemon, and no account. Secrets are plain [age](https://age-encryption.org) files on disk, grants live in memory with a timeout (the kernel keyring on Linux, plus a small in-memory agent for sandboxes; that agent alone on macOS and Windows), and every read through broker lands in an audit log with the process tree that asked for it.
 
 You don't need a terminal to see what's going on either. [Signal Box](#signal-box) is an optional lamp for waybar: one glance says whether anything is granted and how long it has left, it turns amber while an agent is waiting on you, and a click opens a panel with every live grant, the requests you missed, what agents ran with each secret, and a key that revokes all of it.
 
@@ -65,7 +65,7 @@ Writing a private secret only needs the tier's public key, so `set` and `import`
 
 A grant is you saying "agents can use these for the next two hours." One touch unwraps the private tier key in memory, broker decrypts just the named secrets, and each one goes into the kernel user keyring with a timeout. The key itself is never cached. When the timeout hits, the kernel drops the secret; there's no daemon to forget to stop.
 
-macOS and Windows have no kernel keyring, so there the first grant starts `broker grantd`, a small agent that holds grants in memory only, drops each one on a timer, answers only your user over a private unix socket, and exits once it has held nothing for 30 seconds. Nothing granted ever touches disk, and logging out or rebooting forgets everything. On Linux every grant goes to that agent too, so agents in a sandbox can see it (see [Platforms](#platforms)).
+macOS and Windows have no kernel keyring, so there the first grant starts `broker grantd`, a small agent that holds grants in memory only, drops each one on a timer, answers only your user over a private unix socket, and exits once it has held nothing for 30 seconds. broker never writes a granted value to disk (a machine that swaps may), and logging out or rebooting forgets everything. On Linux every grant goes to that agent too, so agents in a sandbox can see it (see [Platforms](#platforms)).
 
 ```mermaid
 sequenceDiagram
@@ -126,7 +126,7 @@ $ broker exec GITHUB_TOKEN DB_PASS -- ./deploy.sh
 
 That works when you have a terminal next to the agent's. In something like T3 you never see the agent's terminal, so `exec --request` (or `broker request` on its own) asks you in the **request window** instead, the one at the [top of this page](#credential-broker).
 
-Everything in the window except the yellow box is something broker worked out itself: the secrets and their descriptions, the process chain and directory (read from `/proc`, not from the agent), and the command it will run. The yellow box is the agent's `--reason`, labeled as its word. You can pick a shorter duration before approving. An agent can also ask to extend a grant you already gave with `broker request NAME --for 8h`: if the grant ends sooner than that, the window tags the secret with the time it has left and approving replaces the grant. Without `--for`, or when the grant already lasts about that long, a live grant needs no window. What approving takes depends on the [unlock zone](#unlock-strength): touch the key on a hardware vault, type the passphrase into the window on a passphrase vault, or click Approve on a plain one. Deny, Escape, or closing the window all say no, and the agent gets `denied` and is told not to ask again. Nobody answering within 2 minutes gets it `request_timeout`.
+The secrets and their descriptions come from your vault, and the process chain and directory from `/proc`. The command is what that `exec` was given to run, and the yellow box is the agent's `--reason`, labeled as its word. Processes pick their own names, so a hostile one can call itself anything (see the [threat model](#threat-model)). Invisible and bidirectional characters show as escapes like `\u{202e}`, so none of it can hide or reorder text. You can pick a shorter duration before approving. An agent can also ask to extend a grant you already gave with `broker request NAME --for 8h`: if the grant ends sooner than that, the window tags the secret with the time it has left and approving replaces the grant. Without `--for`, or when the grant already lasts about that long, a live grant needs no window. What approving takes depends on the [unlock zone](#unlock-strength): touch the key on a hardware vault, type the passphrase into the window on a passphrase vault, or click Approve on a plain one. Deny, Escape, or closing the window all say no, and the agent gets `denied` and is told not to ask again. A window that crashes or can't start isn't a no: the phone can still answer, and without one the agent gets `no_grant` with what the window printed. Nobody answering within 2 minutes gets it `request_timeout`.
 
 ```mermaid
 sequenceDiagram
@@ -164,9 +164,9 @@ broker phone enroll --name pixel --origin https://broker.example.com:8443 \
 
 `enroll` prints a link and a QR code. Open it on the phone with the YubiKey plugged in, tap **Use security key**, touch the key when it blinks, and allow notifications. Then move the key back to the PC, press Enter in the terminal, and touch it there, which adds the phone's key to the vault. The phone page waits for that and says whether it worked, and a test notification follows.
 
-From then on, `--request` shows the request in the window and on the phone. broker serves the phone page from this machine only while a request is open. The page shows the same things the window does, and approving asks the key for one touch. Whichever answers first wins, the window or the phone, and with no desktop session the phone alone is enough. The notification on your lock screen only says how many secrets an agent wants; the names and the command are on the page.
+From then on, `--request` shows the request in the window and on the phone. broker serves the phone page from this machine only while a request or an enrollment is open. By default it listens on every interface; pass `--listen 192.168.1.20:8443` (your LAN address) to `enroll` to keep it to one. The page shows the same things the window does, and approving asks the key for one touch. Each answer names the request it's for, so a touch that comes after a request timed out never approves the next one. Whichever answers first wins, the window or the phone, and with no desktop session the phone alone is enough. The notification on your lock screen only says how many secrets an agent wants; the names and the command are on the page.
 
-How it works: the phone's key never signs anything. At enrollment the page makes a WebAuthn credential on the key and asks for its PRF output (FIDO2 `hmac-secret`) on a random salt. That output derives an ordinary age X25519 key, and the vault's private tier key gets wrapped to it, next to your other unlocks. Approving asks the key for the same output again, which takes a touch. The page sends it back over TLS, and broker checks it against that phone's recipient before it gets anywhere near the vault. It's the hardware zone: without the key in hand there's nothing to send. It's built for Chrome on Android. Safari handed back the wrong PRF output for USB keys as of early 2026 ([WebKit bug 311099](https://bugs.webkit.org/show_bug.cgi?id=311099)).
+How it works: the phone's key never signs anything. At enrollment the page makes a WebAuthn credential on the key and asks for its PRF output (FIDO2 `hmac-secret`) on a random salt. That output derives an ordinary age X25519 key, and the vault's private tier key gets wrapped to it, next to your other unlocks. Approving asks the key for the same output again, which takes a touch. The page sends it back over TLS, and broker checks it against that phone's recipient before it gets anywhere near the vault. It's the hardware zone: without the key in hand there's nothing to send. The answer is the same every time, though, so anyone who ever captures it can open the vault with it, along with any copy of the vault from before `broker phone rm`. If you think that happened, make a fresh vault and rotate the secrets. It's built for Chrome on Android. Safari handed back the wrong PRF output for USB keys as of early 2026 ([WebKit bug 311099](https://bugs.webkit.org/show_bug.cgi?id=311099)).
 
 ```sh
 broker phone ls          # enrolled phones, and whether notifications are on
@@ -175,7 +175,7 @@ broker phone rm pixel    # rewraps the vault without that phone's key (one touch
 
 #### The Android app
 
-Android's WebAuthn insists on the key's FIDO2 PIN even when the page says it doesn't need one, so approving from Chrome means typing a PIN every time. broker's Android app skips that. It talks to the key itself over USB or NFC (CTAP2 `hmac-secret`, no user verification), so a touch approves, same as on the PC: the request screen waits on the key as soon as it opens, with no button to press first. Its notifications are native: the unlocked phone shows the secret names and the agent's reason, the lock screen only shows a count, Approve and Deny sit right on the notification, and it goes away once you answer on the desktop.
+Android's WebAuthn insists on the key's FIDO2 PIN even when the page says it doesn't need one, so approving from Chrome means typing a PIN every time. broker's Android app skips that. It talks to the key itself over USB or NFC (CTAP2 `hmac-secret`, no user verification), so a touch approves, same as on the PC: the request screen waits on the key as soon as it opens, with no button to press first. Its notifications are native: the unlocked phone shows the secret names and the agent's reason, the lock screen shows a count unless you let Android show sensitive notifications there, Approve and Deny sit right on the notification, and it goes away once you answer on the desktop.
 
 <p align="center">
   <img src="./artwork/phone-notification.png" alt="broker's notification on an unlocked Pixel: an agent wants GITHUB_TOKEN and DB_PASS for an hour, with its reason, the process chain that asked, a countdown, and Approve and Deny buttons" width="420">
@@ -192,7 +192,7 @@ Notifications come through Firebase Cloud Messaging. FCM is free and needs no bi
 
 broker copies the key next to its config (0600), so you can delete the download. The APK has no Firebase project built in: the app gets the project's public settings when it enrolls.
 
-Download `broker_*_android.apk` from [Releases](https://github.com/NathanielInman/credential-broker/releases/latest) on the phone and open it. Android asks once to allow installs from your browser. Every release is signed with the same key, so the next APK installs over this one and keeps the enrollment. Then run `broker phone enroll --name phone` and scan the QR code from the app instead of opening the link in Chrome. The app makes its own credential on the key, which takes two touches, then you press Enter and touch the vault's key on the PC like the page flow. A credential made through Chrome gives a different answer without the PIN, so a phone enrolled through the page needs `broker phone rm` and a fresh enrollment.
+Download `broker_*_android.apk` from [Releases](https://github.com/NathanielInman/credential-broker/releases/latest) on the phone and open it. Android asks once to allow installs from your browser. Every release is signed with the same key, so the next APK installs over this one and keeps the enrollment. The app and broker on the PC need to be from 2.7.0 or later together: that's when answers started naming their request. Then run `broker phone enroll --name phone` and scan the QR code from the app instead of opening the link in Chrome. The app makes its own credential on the key, which takes two touches, then you press Enter and touch the vault's key on the PC like the page flow. A credential made through Chrome gives a different answer without the PIN, so a phone enrolled through the page needs `broker phone rm` and a fresh enrollment.
 
 You can also build it yourself with `./gradlew assembleRelease` in `android/`. That APK is signed with your key (see `app/build.gradle.kts`), so switching between it and the release one means uninstalling and enrolling again.
 
@@ -204,7 +204,7 @@ Every failure an agent can hit has a stable `error` code. The full table is in t
 
 Linux, macOS, or Windows (see [Platforms](#platforms)). The stock `age` CLI is optional but worth having for [recovery](#recovering-without-broker).
 
-Download the archive for your platform from [Releases](https://github.com/NathanielInman/credential-broker/releases/latest) and put `broker` and `broker-dialog` together on your `PATH` (`~/.local/bin` works). The Linux archive also has `broker-board`, the [Signal Box](#signal-box) panel; it goes beside them too, and needs GTK 4, WebKitGTK 6 and gtk4-layer-shell (Debian 13, Ubuntu 25.04, or newer). The Android app is there too, as an APK (see [The Android app](#the-android-app)). The Linux builds need GTK 3 and WebKitGTK 4.1 installed; the macOS build is universal and already signed with the hardened runtime. A browser download on macOS is quarantined and Gatekeeper refuses it, so clear that once:
+Download the archive for your platform from [Releases](https://github.com/NathanielInman/credential-broker/releases/latest) and put `broker` and `broker-dialog` together on your `PATH` (`~/.local/bin` works). The Linux archive also has `broker-board`, the [Signal Box](#signal-box) panel; it goes beside them too, and needs GTK 4, WebKitGTK 6 and gtk4-layer-shell (Debian 13, Ubuntu 25.04, or newer). The Android app is there too, as an APK (see [The Android app](#the-android-app)). `SHA256SUMS` has the checksums, and `gh attestation verify FILE --repo NathanielInman/credential-broker` checks that a file came from this repo's release workflow. The Linux builds need GTK 3 and WebKitGTK 4.1 installed; the macOS build is universal and already signed with the hardened runtime. A browser download on macOS is quarantined and Gatekeeper refuses it, so clear that once:
 
 ```sh
 xattr -d com.apple.quarantine broker broker-dialog
@@ -356,6 +356,8 @@ broker set GITHUB_TOKEN --desc "GitHub API, repo scope"
 broker set DB_USER --public --desc "Postgres user for the dev db"
 broker ls
 ```
+
+The prompt takes one line of up to 4095 bytes (1023 on macOS), which is all a terminal passes on, and refuses anything longer. Keys and other multi-line values go in on stdin: `broker set DEPLOY_KEY --stdin < key.pem`.
 
 ```
 NAME          TIER     GRANT  DESCRIPTION
@@ -568,8 +570,10 @@ It does not protect against:
 - **Transformed values.** The redactor matches exact bytes. A value that comes out base64'd, URL-encoded, or wrapped across two lines isn't caught. Values shorter than 6 bytes aren't redacted at all.
 - **A plain vault.** broker refuses human commands without a terminal, but `script` fakes one in a single line, so on a plain vault an agent can grant itself anything. The touch or the passphrase is what proves a human was there.
 - **A leaked passphrase.** In the passphrase zone it's all it takes, from any machine that has the identity file.
-- **A fake request window.** A hostile agent can draw its own look-alike window. On a passphrase vault that phishes the passphrase. On a hardware vault there's nothing to type, but if the agent starts its own unlock at the same moment, your touch completes that unlock instead of the one you think you're approving.
+- **A fake request window.** A hostile agent can draw its own look-alike window. On a passphrase vault that phishes the passphrase. On a hardware vault there's nothing to type, but if the agent starts its own unlock at the same moment, your touch completes that unlock instead of the one you think you're approving. Whoever gets that touch gets the private tier key, which opens every private secret from then on, not just the ones asked for.
 - **Someone holding the phone page's TLS key.** The page's certificate key is a file your user can read. Something running as you that grabs it, and the page's port while broker isn't listening, can serve its own page, and the touch you give it hands over the phone's unlock key. That's the fake window again, on another screen. Other devices on your network can't do this: they don't have the key, and every API call needs the token only your phone holds.
+- **A forged requester.** Something running as you can give its processes any name, run another agent's command line, or point broker at a log directory of its own. The window and the log tell you what cooperating agents did. They aren't proof against a hostile one.
+- **Agents with a terminal.** Output to a terminal isn't redacted, so an agent harness that gives its commands a pseudo-terminal sees raw values.
 - **Public secrets.** They're not redacted, by design. Don't put anything in `public` you'd mind seeing in a transcript.
 - **Root, or anything that already owns your user.** It can read process memory, the keyring, and your terminal.
 - **An unsigned broker on macOS.** Without the hardened runtime, a debugger running as you can read the approver's or grant agent's memory. Run the `codesign` line from [Install](#install).
@@ -582,7 +586,7 @@ v2 runs on Linux, macOS, and Windows 10 (1803 or later, for AF_UNIX sockets) and
 
 On Linux, grants are kernel keyring entries. The user keyring is per uid, so a grant made in your terminal is visible to agents in other sessions. It's also per **user namespace**, though: anything running under bubblewrap or flatpak (and agent sandboxes built on them) gets its own empty user keyring.
 
-That's why every Linux grant also goes to `broker grantd`, the same in-memory agent macOS and Windows use, and why `exec` falls back to it when the keyring has nothing. A sandbox sees your grants as long as it shares broker's runtime directory (`$XDG_RUNTIME_DIR/broker`) and lets programs connect to a unix socket:
+That's why every Linux grant also goes to `broker grantd`, the same in-memory agent macOS and Windows use, and why `exec` in a sandbox falls back to it when the keyring there has nothing. Outside a sandbox broker only reads the keyring, so nothing a sandbox puts in the agent reaches a command on the host. Share the directory read-only: connecting to the socket still works. A sandbox sees your grants as long as it shares broker's runtime directory (`$XDG_RUNTIME_DIR/broker`) and lets programs connect to a unix socket:
 
 ```console
 $ broker grant GITHUB_TOKEN --for 1h
@@ -591,7 +595,7 @@ $ bwrap --dev-bind / / --tmpfs /run/user/1000/broker broker exec GITHUB_TOKEN --
 {"error":"no_grant","names":["GITHUB_TOKEN"],"ask_human":"broker grant GITHUB_TOKEN --for 1h"}
 ```
 
-If your sandbox hides that directory or blocks unix sockets, either share it in the sandbox's config or let `broker exec` run unsandboxed. The skill tells agents to recognize this and ask.
+If your sandbox hides that directory or blocks unix sockets, either share it in the sandbox's config or let `broker exec` run unsandboxed. The second one gives up the sandbox for that command: `broker exec` runs whatever it's handed, so allow it command by command, not as a blanket rule. The skill tells agents to recognize this and ask.
 
 On macOS and Windows, grants live only in the grant agent described under [Grants](#grants), and a request window only opens from the desktop login session: an agent running over SSH (or as a Windows service) gets the plain `no_grant` and a terminal command instead. Windows can't show the requesting process's directory, so its window leaves that line out. `exec` on Windows has no signals to forward; Ctrl+C reaches the command directly, as it reaches everything on the console.
 

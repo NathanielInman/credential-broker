@@ -44,7 +44,7 @@ active grant.
   3 drops parts of a transparent surface's content between frames, so the
   panel flickered to what was behind it. The release builds it in Debian 13,
   since Ubuntu 22.04 and 24.04 have no gtk4-layer-shell; broker and
-  broker-dialog stay on Ubuntu 22.04. `broker` itself gains one library for it,
+  broker-dialog build in an Ubuntu 22.04 container. `broker` itself gains one library for it,
   `github.com/BurntSushi/toml`, to read `board.toml`.
 
 ## Tiers (replace v1 scopes)
@@ -146,8 +146,11 @@ is never cached. The kernel drops the key at expiry; no daemon. Keys are
 created in the thread keyring, given their timeout and permissions, then
 linked into the user keyring, so a crash never leaves a timeless secret
 behind and a re-grant replaces the old key atomically. Permissions are
-possessor all plus user view/read/search, so any process of the same uid can
-read the key whether or not it possesses it. The user keyring is per uid,
+view/read/search for the possessor (plus link) and the user, so any process
+of the same uid can read the key whether or not it possesses it, and none
+can write it or change its timeout. Revoking unlinks it, which takes write
+permission on the keyring alone. `Lookup` also treats a past expiry as
+expired. The user keyring is per uid,
 not per login session, so agents in other session keyrings see the grant
 (verified: `TestCrossProcess`, `TestGrantVisibleToOtherSession`, and a manual
 check with `keyctl session -` and `setsid` against the real user keyring).
@@ -180,8 +183,8 @@ left in place until it expires or is replaced, so the next exec can still
 say why. `grant` reads the version before decrypting, and the kernel gets
 the value before the version that names it while readers look up the
 version before reading the value, so every race reads as changed (one
-needless request), never as current. A grant without a version (made by
-an older broker) cannot be checked and counts as live.
+needless request), never as current. A grant without a version counts as
+none: every grant broker makes has one.
 
 Default duration comes from config (`default_grant`, initially `1h`); max
 `24h` unless `--force`. Granting a public secret is a no-op with a note.
@@ -201,8 +204,11 @@ client for `broker grantd`, a per-user agent that holds grants in memory.
 Linux runs the same agent beside the kernel keyring, for sandboxes:
 
 - The first `Add` that finds no agent starts one (`keyring.StartAgent`:
-  this executable's `grantd`, in a session of its own) and waits up to 5s
-  for its socket. Reads, lists, and revokes never start one: no agent
+  this executable's `grantd`, as a transient service of the user's service
+  manager, else in a session of its own) and waits up to 5s for its socket.
+  A session alone is not enough for the approver's agent: the approver is a
+  systemd unit, and systemd kills what is left in its control group when it
+  ends. Reads, lists, and revokes never start one: no agent
   means no grants.
 - One agent per user: it takes an flock on `run/grantd.lock` (waiting 2s,
   since an exiting agent holds it briefly), removes a stale socket, and
@@ -216,8 +222,11 @@ Linux runs the same agent beside the kernel keyring, for sandboxes:
   also inherits the profile directory's ACL, and the lock file is opened
   with delete sharing so a running agent never blocks removing its
   directory.
+- Clients check in turn that the agent is their own user's, except on
+  Windows, where the agent lets nobody query its token.
 - Each grant has a timer for its exact TTL; at expiry the value is zeroed
-  and dropped. With no grants for 30s the agent exits. Nothing is written
+  and dropped. Expiry is checked against the wall clock on every request
+  too, since timers pause while the machine sleeps. With no grants for 30s the agent exits. Nothing is written
   to disk, so a reboot forgets every grant.
 - It calls `harden`. On macOS that is `PT_DENY_ATTACH`, and the hardened
   runtime (`codesign -o runtime`) is what stops other processes of the
@@ -243,9 +252,14 @@ beside it (`internal/keyring/store_linux.go`):
   kernel counts from its current whole second). If the agent cannot take
   the grant, the kernel grant is revoked and `Add` fails, so a sandbox never
   misses a grant the host sees.
-- `Read` and `Lookup` try the kernel first and fall back to the agent;
-  `List` merges both by name (the kernel's expiry wins); `Revoke` clears
-  both. A kernel `ErrExpired` survives the fallback.
+- On the host `Read`, `Lookup` and `List` use the kernel alone: every grant
+  a human made is there, and the agent also holds what a sandbox put in it,
+  which must not reach the environment of something run on the host. In a
+  sandbox they try the kernel first and fall back to the agent, and `List`
+  merges both by name (the kernel's expiry wins). A kernel `ErrExpired`
+  survives the fallback.
+- `Held` is both stores' grants, for `revoke --all`, and `Revoke` clears
+  both. A store that fails does not keep the other from being cleared.
 - Inside a user namespace other than the initial one (`/proc/self/uid_map`
   is not `0 0 4294967295`), broker never starts an agent: one started there
   dies with the sandbox. It uses an agent already running, or grants in the
@@ -295,8 +309,8 @@ Pieces:
 - `broker board` asks Hyprland where the click is (`j/cursorpos`,
   `j/monitors`, `j/layers` over its socket, never hyprctl) and sends a
   toggle with that `Anchor` to `board.sock`. If nothing answers, it starts
-  `broker board serve` in a session of its own, outside waybar's process
-  tree, and retries. `--json` prints the snapshot and exits.
+  `broker board serve` in a session of its own and retries. It stays in
+  waybar's control group, so restarting waybar as a service stops it. `--json` prints the snapshot and exits.
 - `broker board serve` listens on `board.sock` (JSON lines, one reply each:
   `ping`, `snapshot`, `toggle`, `show`, `hide`, `board_visible`). It runs `broker-board` on the
   first open, keeps it loaded while hidden for `board.linger`, and while the
@@ -353,7 +367,8 @@ Human-facing (rare):
   private. Overwrites keep the tier and description unless told: `--public`
   or `--private` moves the secret, `--desc` replaces the description.
 - `broker rm NAME`: needs a terminal, with no `--stdin` way around it, so an
-  agent cannot delete secrets; also drops the secret's grant.
+  agent cannot delete secrets by mistake (it could still overwrite one
+  with `set --stdin`); also drops the secret's grant.
 - `broker grant NAME... [--for DUR] | --all`
 - `broker revoke NAME... | --all`
 - `broker get NAME`: prints the value and a newline (`set --stdin` drops
@@ -445,9 +460,19 @@ their desktop instead.
   asked one, and 5m, 15m, 1h, 4h below it) until the grant is written.
   A secret being extended carries its grant's `expires`; the window and
   phone tag it with the time left and say approving replaces the grant.
+- A request is granted whole or not at all: every name is decrypted before
+  the first is granted, and a grant that fails takes back the ones before.
+- What broker did not write (command, reason, process names, directory,
+  descriptions) goes through `internal/plain`, which escapes control, bidi
+  and invisible characters. The reason is cut at 1000 characters, saying so;
+  a long command scrolls in its own box, and Deny stays in view.
 - Outcomes: granted (exit 0, one `granted NAME for DUR (until ...)` line
   per name, on stderr for exec), `denied` (exit 77: Deny, Escape, or
-  closing the window), `request_timeout` (exit 75, with `ask_human`).
+  closing the window), `request_timeout` (exit 75, with `ask_human`),
+  `no_grant` when the window ended without saying deny, which only a crash
+  or a failed start does (`approval.ErrClosed`; what it printed on stderr
+  goes to the agent's). With a phone enrolled a crashed window leaves the
+  request open there, and the desktop can no longer approve it.
   The approver appends one `request` audit entry under the requester's
   PID, cwd, and chain, with the duration and reason.
 - `internal/approval` is the protocol and session. broker-dialog only
@@ -489,15 +514,21 @@ it.
 - The page listens only while an approver or `enroll` runs, on `listen`.
   The approver starts it beside the window when a phone is enrolled
   (`approval.Remote`: the page gets every message the window gets, its
-  `deny` and `for` replies count like the window's, and the page going
-  away is not a deny). `unlockApproved` waits on the window's unlock and
+  `deny` counts like the window's, and the page going away is not a deny). `unlockApproved` waits on the window's unlock and
   the phone at once; the first to unlock wins, and the phone's chosen
   duration is applied with its unlock so reply order cannot change it.
   With no desktop the phone alone is enough, so `requestWindow` passes
   when a phone is enrolled. On `Finish` the page gets up to 2s to fetch
   the outcome before it stops.
 - API: the page polls `GET /api/poll?after=N` (long poll, 25s) and posts
-  `/api/reply` and `/api/unlock`. Every call carries the phone's token as a
+  `/api/reply` (only `deny`) and `/api/unlock`. Each request has a random
+  ID, which the poll returns and every answer must carry: the next request
+  listens at the same address, and the key's output is the same for all of
+  them, so a touch that comes late would otherwise approve a request the
+  phone never showed. An answer with another ID gets 409, a poll with one
+  hears the request is over, and the page and app drop a touch whose
+  request ended meanwhile. The duration picked travels with the unlock, so
+  a phone's token alone decides nothing but a deny. Every call carries the phone's token as a
   bearer token (kept in the page's localStorage, which has no 400-day cap
   as cookies do), and writes must carry the page's `Origin`. Enrollment
   uses a one-time token in the link's fragment, which the browser never
@@ -556,13 +587,16 @@ and talks to the key itself.
   deadline, one collapse key. FCM payloads are readable by Google, so they
   carry only `type` (`request`, `done`, `enrolled`), a random request
   `id`, `count`, and `deadline`. On `request` the app fetches the details
-  from the page (one `poll?after=0`, 5s) and posts a notification whose
-  private version names the secrets and whose public (lock screen) version
-  only counts them, with a countdown, Approve (opens the app and starts
+  from the page (one `poll?after=0` for that `id`, 5s) and posts a notification whose
+  private version names the secrets and whose public version, which the
+  lock screen shows unless the phone is set to show sensitive notifications
+  there, only counts them, with a countdown, Approve (opens the app and starts
   the key flow), and Deny (a broadcast that posts `/api/reply`). When the
   approver finishes it sends `done` for that `id` (3s cap), which clears
   the notification; the app remembers done ids for an hour, so a `done`
   that FCM delivers first still wins.
+- The app refuses a relying party ID that is not its origin's host. A
+  browser enforces that; raw CTAP does not.
 - Firebase is set up at run time from the project's public settings,
   which `broker phone fcm` reads from `google-services.json` into
   `config.fcm` and the page hands the app at enrollment. The APK carries
@@ -652,15 +686,19 @@ useful line in the file).
   `error`. A child that could not start (`command_not_found`,
   `cannot_exec`) or whose output could not be copied gets that `error`
   and no `status`. Signals sent to broker are forwarded and broker
-  outlives the child, so only a broker killed outright (SIGKILL, a crash,
-  power loss) leaves an exec without its exit. That is the point of the
+  outlives the child (a TERM, INT, HUP or QUIT that finds the child gone
+  ends the wait for output something it started still holds open), so only a
+  broker killed outright (SIGKILL, SIGPIPE, a crash, power loss) leaves an exec without its exit. That is the point of the
   pair: an exec with no exit is either still running or had broker killed
   under it, never a command that quietly finished or failed.
 - Each line is one `O_APPEND` write under an exclusive `flock`, so
   concurrent brokers never interleave lines. The lock wait is bounded (1s)
   so a stopped broker cannot stall the rest; after that the write goes
   ahead unlocked. A line cut short (full disk) is skipped on read and does
-  not swallow the next one.
+  not swallow the next one. Names, cmd, reason and the rest are cut to
+  bounds well past anything real, a line over 4 MiB is skipped on read, and
+  the table escapes control characters, so nothing an agent passes can hide
+  the log or forge a row.
 - Logging is best effort: if the line cannot be written, broker prints
   `broker: audit log not written: ...` on stderr (before any JSON error
   line) and the command's outcome is unchanged.
@@ -812,6 +850,4 @@ useful line in the file).
 
 ## Out of scope for v2
 
-Server mode, multi-user, scopes/ACLs, macOS/Windows (Keychain / Touch ID
-via `age-plugin-se` is a natural later port), credential-injecting proxy,
-rotation.
+Server mode, multi-user, scopes/ACLs, credential-injecting proxy, rotation.
