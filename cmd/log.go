@@ -14,6 +14,7 @@ import (
 	"github.com/NathanielInman/credential-broker/internal/agenterr"
 	"github.com/NathanielInman/credential-broker/internal/audit"
 	"github.com/NathanielInman/credential-broker/internal/paths"
+	"github.com/NathanielInman/credential-broker/internal/plain"
 	"github.com/NathanielInman/credential-broker/internal/procinfo"
 	"github.com/NathanielInman/credential-broker/internal/vault"
 )
@@ -88,9 +89,11 @@ func newLogCmd() *cobra.Command {
 			tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 			fmt.Fprintln(tw, "TIME\tACTION\tRESULT\tTIER\tNAMES\tDETAIL\tFROM")
 			for _, r := range rows {
+				// Names, commands and process names are whatever the asking
+				// process made them.
 				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-					r.ts.Local().Format(time.DateTime), r.action, orDash(r.result), orDash(r.tier),
-					orDash(strings.Join(r.names, ",")), orDash(r.detail), orDash(strings.Join(r.from, " < ")))
+					r.ts.Local().Format(time.DateTime), plain.Line(r.action), orDash(plain.Line(r.result)), orDash(plain.Line(r.tier)),
+					orDash(plain.Line(strings.Join(r.names, ","))), orDash(plain.Line(r.detail)), orDash(plain.Line(strings.Join(r.from, " < "))))
 			}
 			return tw.Flush()
 		},

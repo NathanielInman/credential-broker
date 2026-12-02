@@ -161,3 +161,40 @@ func TestAncestry(t *testing.T) {
 		t.Fatalf("ancestry %q", chain)
 	}
 }
+
+// No entry, however wild, makes a line too long to read back, and a line
+// that is (written by hand, say) does not hide the rest of the log.
+func TestHugeEntries(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "log.jsonl")
+	huge := strings.Repeat("\x01", 2<<20)
+	names := make([]string, 1000)
+	for i := range names {
+		names[i] = huge[:100000]
+	}
+	if err := Append(file, Entry{Action: Exec, Names: names, Cmd: huge, Reason: huge, Cwd: huge, Ancestry: names}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(f, "{\"action\":\"exec\",\"cmd\":%q}\n", strings.Repeat("x", maxLine))
+	f.Close()
+	if err := Append(file, Entry{Action: Get, Names: []string{"AFTER"}}); err != nil {
+		t.Fatal(err)
+	}
+	lines, bad, err := Read(file, nil)
+	if err != nil || bad != 1 || len(lines) != 2 || lines[1].Names[0] != "AFTER" {
+		t.Fatalf("Read = %d lines, %d bad, %v", len(lines), bad, err)
+	}
+	e := lines[0].Entry
+	if len(e.Names) != maxNames+1 || len(e.Names[0]) > maxName+3 || len(e.Cmd) > maxCmd+3 || len(lines[0].Raw) > maxLine {
+		t.Fatalf("%d names of %d bytes, cmd %d, line %d", len(e.Names), len(e.Names[0]), len(e.Cmd), len(lines[0].Raw))
+	}
+	if len(names[0]) != 100000 {
+		t.Fatal("Append changed the caller's names")
+	}
+	if got := cut("日本語", 4); got != "日…" {
+		t.Fatalf("cut = %q", got)
+	}
+}

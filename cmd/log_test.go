@@ -453,3 +453,15 @@ func TestAuditLogUnwritable(t *testing.T) {
 		t.Fatalf("get: exit %d stderr %q", code, stderr)
 	}
 }
+
+// What an agent puts in a command or a name cannot fake a row of its own
+// or reach the terminal as an escape.
+func TestLogEscapes(t *testing.T) {
+	seedVault(t)
+	runStdin(t, "", "exec", "x\n2026-12-02 12:00:00\tgrant\tok\tprivate\tAPI_TOKEN", "--", "\x1b]52;c;aGk=\x07")
+	out, _ := mustRun(t, "log")
+	if strings.Contains(out, "\x1b") || strings.Contains(out, "\n2026-12-02 12:00:00") ||
+		!strings.Contains(out, `x\x0a2026-12-02 12:00:00\x09grant`) || !strings.Contains(out, `\x1b]52;`) {
+		t.Fatalf("log:\n%q", out)
+	}
+}

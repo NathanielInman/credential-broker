@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/NathanielInman/credential-broker/internal/plain"
 	"github.com/NathanielInman/credential-broker/internal/vault"
 )
 
@@ -81,7 +82,7 @@ func newLsCmd() *cobra.Command {
 				case e.Changed:
 					grant = "changed"
 				}
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", e.Name, e.Tier, grant, e.Description)
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", e.Name, e.Tier, grant, plain.Line(e.Description))
 			}
 			return tw.Flush()
 		},

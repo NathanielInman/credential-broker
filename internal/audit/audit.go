@@ -11,7 +11,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/NathanielInman/credential-broker/internal/paths"
 	"github.com/NathanielInman/credential-broker/internal/procinfo"
@@ -78,6 +80,49 @@ type Entry struct {
 // filesystems anyway; the lock covers the ones where it might.
 const lockWait = time.Second
 
+// Bounds on what one entry takes from the command line and the processes
+// that asked, well past anything real, so no line comes near maxLine.
+const (
+	maxNames    = 512
+	maxName     = 128
+	maxCmd      = 1024
+	maxReason   = 4096
+	maxPath     = 4096
+	maxAncestry = 128
+)
+
+// maxLine bounds a line read back. Longer ones are skipped as malformed.
+const maxLine = 4 << 20
+
+// bound cuts e's fields to the bounds above.
+func (e *Entry) bound() {
+	list := func(ss []string, n int) []string {
+		if len(ss) > n {
+			ss = append(slices.Clone(ss[:n]), "…")
+		}
+		for i, s := range ss {
+			if len(s) > maxName {
+				ss = slices.Clone(ss)
+				ss[i] = cut(s, maxName)
+			}
+		}
+		return ss
+	}
+	e.Names, e.Ancestry = list(e.Names, maxNames), list(e.Ancestry, maxAncestry)
+	e.Cmd, e.Reason, e.Cwd = cut(e.Cmd, maxCmd), cut(e.Reason, maxReason), cut(e.Cwd, maxPath)
+}
+
+// cut is s cut to at most max bytes, at a character boundary.
+func cut(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	for max > 0 && !utf8.RuneStart(s[max]) {
+		max--
+	}
+	return s[:max] + "…"
+}
+
 // Append writes e as one line to file, creating it and its directory as
 // needed. It fills in TS, Cwd, PID, and Ancestry when they are unset. The
 // line goes out in a single O_APPEND write under an exclusive flock, so
@@ -95,6 +140,7 @@ func Append(file string, e Entry) error {
 	if e.Ancestry == nil {
 		e.Ancestry = Ancestry(e.PID)
 	}
+	e.bound()
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -156,23 +202,43 @@ func Read(file string, keep func(Entry) bool) ([]Line, int, error) {
 func read(r io.Reader, keep func(Entry) bool) ([]Line, int, error) {
 	var out []Line
 	var bad int
-	sc := bufio.NewScanner(r)
-	sc.Buffer(nil, 4<<20)
-	for sc.Scan() {
-		raw := sc.Bytes()
-		if len(bytes.TrimSpace(raw)) == 0 {
-			continue
+	br := bufio.NewReaderSize(r, 64<<10)
+	for {
+		raw, long, err := readLine(br)
+		if err != nil && err != io.EOF {
+			return out, bad, err
 		}
-		var e Entry
-		if err := json.Unmarshal(raw, &e); err != nil || e.Action == "" {
+		if long {
 			bad++
-			continue
+		} else if raw = bytes.TrimSpace(raw); len(raw) > 0 {
+			var e Entry
+			if json.Unmarshal(raw, &e) != nil || e.Action == "" {
+				bad++
+			} else if keep == nil || keep(e) {
+				out = append(out, Line{Entry: e, Raw: raw})
+			}
 		}
-		if keep == nil || keep(e) {
-			out = append(out, Line{Entry: e, Raw: bytes.Clone(raw)})
+		if err == io.EOF {
+			return out, bad, nil
 		}
 	}
-	return out, bad, sc.Err()
+}
+
+// readLine reads one line into memory of its own. One over maxLine is read
+// past, and reported as long.
+func readLine(br *bufio.Reader) (line []byte, long bool, err error) {
+	for {
+		part, err := br.ReadSlice('\n')
+		if len(line)+len(part) > maxLine {
+			long, line = true, nil
+		}
+		if !long {
+			line = append(line, part...)
+		}
+		if err != bufio.ErrBufferFull {
+			return line, long, err
+		}
+	}
 }
 
 // Ancestry returns the command names of pid and each of its ancestors up
