@@ -282,7 +282,8 @@ func (s *boardServer) show(a *board.Anchor, tab string) error {
 	}
 	s.send(map[string]any{"type": "show", "anchor": anchor, "tab": tab})
 	// One drawer open at a time across the waybar apps: the others close.
-	go drawerOpened(drawersDir(), drawerName)
+	dir := drawersDir()
+	go tellDrawers(dir, drawerName, markDrawer(dir, drawerName))
 	return nil
 }
 
