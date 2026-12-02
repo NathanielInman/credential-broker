@@ -53,8 +53,6 @@ type boardServer struct {
 	anchor   *board.Anchor
 	hiddenAt time.Time
 	lastSent []byte
-	sibAt    time.Time
-	sibs     map[string]string
 }
 
 func (s *boardServer) serve() error {
@@ -103,7 +101,7 @@ func (s *boardServer) handle(conn net.Conn) {
 		switch req.Cmd {
 		case "ping":
 		case "snapshot":
-			snap, _, err := boardSnapshot(s.p, false)
+			snap, _, err := boardSnapshot(s.p)
 			if err != nil {
 				reply = map[string]any{"ok": false, "error": err.Error()}
 				break
@@ -277,7 +275,6 @@ func (s *boardServer) show(a *board.Anchor, tab string) error {
 	anchor := s.anchor
 	s.visible = true
 	s.lastSent = nil
-	s.sibAt = time.Time{}
 	s.mu.Unlock()
 	s.push()
 	if b, err := json.Marshal(anchor); err == nil {
@@ -298,23 +295,11 @@ func (s *boardServer) hide() {
 
 // push sends a fresh snapshot to the page when it changed.
 func (s *boardServer) push() {
-	s.mu.Lock()
-	needSibs := time.Since(s.sibAt) > 5*time.Second
-	s.mu.Unlock()
-	snap, _, err := boardSnapshot(s.p, false)
+	snap, _, err := boardSnapshot(s.p)
 	if err != nil {
 		s.send(map[string]any{"type": "error", "text": err.Error()})
 		return
 	}
-	s.mu.Lock()
-	if needSibs {
-		s.mu.Unlock()
-		sibs := siblingLamps()
-		s.mu.Lock()
-		s.sibs, s.sibAt = sibs, time.Now()
-	}
-	snap.Siblings = s.sibs
-	s.mu.Unlock()
 	// Now and the lamp's fraction change every second, and the page counts
 	// down on its own; compare without them, so the page only redraws when
 	// something it shows changed.
@@ -375,14 +360,13 @@ func (s *boardServer) retire(linger time.Duration) {
 
 // boardAction is a message from the panel's page.
 type boardAction struct {
-	Type    string   `json:"type"`
-	Action  string   `json:"action"`
-	ID      string   `json:"id"`
-	Names   []string `json:"names"`
-	For     int64    `json:"for"`
-	Reason  string   `json:"reason"`
-	Keys    []string `json:"keys"`
-	Sibling string   `json:"sibling"`
+	Type   string   `json:"type"`
+	Action string   `json:"action"`
+	ID     string   `json:"id"`
+	Names  []string `json:"names"`
+	For    int64    `json:"for"`
+	Reason string   `json:"reason"`
+	Keys   []string `json:"keys"`
 }
 
 // act carries out one thing the human did in the panel. Taking access
@@ -442,20 +426,6 @@ func (s *boardServer) act(m boardAction) {
 			return
 		}
 		result(true, "Dismissed")
-	case "sibling":
-		for _, sib := range siblings {
-			if sib.name != m.Sibling {
-				continue
-			}
-			s.mu.Lock()
-			a := s.anchor
-			s.mu.Unlock()
-			if _, err := siblingSend(siblingSocket(sib.name, sib.env, sib.file), map[string]any{"cmd": "show", "anchor": a}); err != nil {
-				result(false, sib.name+" is not answering")
-				return
-			}
-			s.hide()
-		}
 	}
 }
 

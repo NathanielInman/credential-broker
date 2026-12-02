@@ -11,9 +11,7 @@ import (
 )
 
 // Anchor is where the panel opens from: the monitor and bar edge of the
-// click, and the click in monitor coordinates. It is the wire format
-// Roundhouse and Switchyard pass between them, so a panel handed over from
-// one to another opens from the same icon.
+// click, and the click in monitor coordinates.
 type Anchor struct {
 	Monitor  string     `json:"monitor,omitempty"`
 	Edge     string     `json:"edge"`

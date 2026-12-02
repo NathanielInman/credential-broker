@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -83,7 +82,7 @@ func newBarCmd() *cobra.Command {
 
 // barLine works out the lamp's line for waybar.
 func barLine(p paths.Paths) (board.BarOutput, *board.Config, error) {
-	snap, cfg, err := boardSnapshot(p, false)
+	snap, cfg, err := boardSnapshot(p)
 	if err != nil {
 		return board.BarOutput{}, cfg, err
 	}
@@ -124,9 +123,8 @@ func cachedLog(file string) ([]audit.Entry, error) {
 	return entries, nil
 }
 
-// boardSnapshot gathers what Signal Box shows. siblings asks Roundhouse
-// and Switchyard for their lamps, which only the open panel needs.
-func boardSnapshot(p paths.Paths, siblings bool) (board.Snapshot, *board.Config, error) {
+// boardSnapshot gathers what Signal Box shows.
+func boardSnapshot(p paths.Paths) (board.Snapshot, *board.Config, error) {
 	cfg, err := board.LoadConfig(p.BoardConfig())
 	if err != nil {
 		return board.Snapshot{}, nil, agenterr.New(agenterr.Usage, "%v", err)
@@ -182,9 +180,6 @@ func boardSnapshot(p paths.Paths, siblings bool) (board.Snapshot, *board.Config,
 		} else {
 			in.Locked = &l
 		}
-	}
-	if siblings {
-		in.Siblings = siblingLamps()
 	}
 	return board.Build(in), cfg, nil
 }
@@ -286,7 +281,7 @@ func newBoardCmd() *cobra.Command {
 				return err
 			}
 			if asJSON {
-				snap, _, err := boardSnapshot(p, false)
+				snap, _, err := boardSnapshot(p)
 				if err != nil {
 					return err
 				}
@@ -334,8 +329,7 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// boardRequest is one line on the panel's socket. Its shape follows
-// Roundhouse's and Switchyard's, so the siblings can hand over to it.
+// boardRequest is one line on the panel's socket.
 type boardRequest struct {
 	Cmd    string        `json:"cmd"`
 	Anchor *board.Anchor `json:"anchor,omitempty"`
@@ -418,69 +412,4 @@ func boardWindowPath() (string, error) {
 		return "", errors.New("broker-board is not installed beside broker or on PATH")
 	}
 	return p, nil
-}
-
-// siblingSocket is where a sibling's daemon listens, the way its own docs
-// say: $<NAME>_RUNTIME_DIR, else $XDG_RUNTIME_DIR/<name>.
-func siblingSocket(name, env, file string) string {
-	dir := os.Getenv(env)
-	if dir == "" {
-		rt := os.Getenv("XDG_RUNTIME_DIR")
-		if rt == "" {
-			return ""
-		}
-		dir = filepath.Join(rt, name)
-	}
-	return filepath.Join(dir, file)
-}
-
-var siblings = []struct{ name, env, file string }{
-	{"switchyard", "SWITCHYARD_RUNTIME_DIR", "yard.sock"},
-	{"roundhouse", "ROUNDHOUSE_RUNTIME_DIR", "rh.sock"},
-}
-
-// siblingSend sends one request to a sibling and returns its reply line,
-// giving up after 300 ms like the siblings do with each other.
-func siblingSend(sock string, req any) ([]byte, error) {
-	conn, err := net.DialTimeout("unix", sock, 300*time.Millisecond)
-	if err != nil {
-		return nil, err
-	}
-	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(300 * time.Millisecond))
-	b, _ := json.Marshal(req)
-	if _, err := conn.Write(append(b, '\n')); err != nil {
-		return nil, err
-	}
-	return bufio.NewReader(io.LimitReader(conn, 4<<20)).ReadBytes('\n')
-}
-
-// siblingLamps asks the running siblings for the dot their link shows:
-// Switchyard's aggregate phase, Roundhouse's lamp level.
-func siblingLamps() map[string]string {
-	out := map[string]string{}
-	for _, s := range siblings {
-		sock := siblingSocket(s.name, s.env, s.file)
-		if sock == "" {
-			continue
-		}
-		line, err := siblingSend(sock, map[string]string{"cmd": "snapshot"})
-		if err != nil {
-			continue
-		}
-		var r struct {
-			Lamp      struct{ Level string } `json:"lamp"`
-			Aggregate struct{ Phase string } `json:"aggregate"`
-		}
-		_ = json.Unmarshal(line, &r)
-		level := r.Lamp.Level
-		if s.name == "switchyard" {
-			level = r.Aggregate.Phase
-		}
-		if level == "" {
-			level = "idle"
-		}
-		out[s.name] = level
-	}
-	return out
 }

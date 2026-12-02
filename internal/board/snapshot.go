@@ -34,9 +34,6 @@ type Input struct {
 	// Alive reports whether a broker pid is still running, for runs the
 	// log has no exit for yet. Nil treats them all as finished.
 	Alive func(pid int) bool
-	// Siblings maps "switchyard" and "roundhouse" to their lamp level,
-	// for the ones that are running.
-	Siblings map[string]string
 }
 
 // GrantIn is one grant in place.
@@ -48,19 +45,18 @@ type GrantIn struct {
 
 // Snapshot is what the lamp and the panel show.
 type Snapshot struct {
-	Now      time.Time         `json:"now"`
-	Host     string            `json:"host"`
-	Zone     string            `json:"zone"`
-	Device   string            `json:"device,omitempty"`
-	Lamp     Lamp              `json:"lamp"`
-	Grants   []GrantRow        `json:"grants"`
-	Asks     []AskRow          `json:"asks"`
-	Missed   []MissedRow       `json:"missed"`
-	Today    Today             `json:"today"`
-	Register Register          `json:"register"`
-	Vault    VaultView         `json:"vault"`
-	Bundles  []BundleRow       `json:"bundles"`
-	Siblings map[string]string `json:"siblings,omitempty"`
+	Now      time.Time   `json:"now"`
+	Host     string      `json:"host"`
+	Zone     string      `json:"zone"`
+	Device   string      `json:"device,omitempty"`
+	Lamp     Lamp        `json:"lamp"`
+	Grants   []GrantRow  `json:"grants"`
+	Asks     []AskRow    `json:"asks"`
+	Missed   []MissedRow `json:"missed"`
+	Today    Today       `json:"today"`
+	Register Register    `json:"register"`
+	Vault    VaultView   `json:"vault"`
+	Bundles  []BundleRow `json:"bundles"`
 }
 
 // Lamp is the bar icon's state. Level is one of quiet, live, ending,
@@ -246,7 +242,7 @@ func Build(in Input) Snapshot {
 		cfg.Defaults()
 	}
 	now := in.Now
-	s := Snapshot{Now: now, Host: in.Host, Zone: in.Zone, Device: in.Device, Siblings: in.Siblings}
+	s := Snapshot{Now: now, Host: in.Host, Zone: in.Zone, Device: in.Device}
 	names := make([]string, 0, len(in.Secrets))
 	for _, sec := range in.Secrets {
 		names = append(names, sec.Name)
