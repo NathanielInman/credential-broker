@@ -38,6 +38,9 @@ func newGetCmd() *cobra.Command {
 				if err := requireTTY(c.InOrStdin(), "broker get "+name); err != nil {
 					return err
 				}
+				if err := hardenSelf(); err != nil {
+					return err
+				}
 				if id, err = v.UnlockPrivate(vault.TerminalUI(c.ErrOrStderr())); err != nil {
 					return err
 				}

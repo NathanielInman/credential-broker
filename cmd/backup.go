@@ -73,6 +73,9 @@ func newBackupCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := hardenSelf(); err != nil {
+				return err
+			}
 			id, err := v.UnlockPrivate(vault.TerminalUI(c.ErrOrStderr()))
 			if err != nil {
 				return err
@@ -81,6 +84,12 @@ func newBackupCmd() *cobra.Command {
 			err = paths.WriteFileFunc(output, func(w io.Writer) error {
 				var err error
 				secrets, err = v.Backup(w, pass, id, vault.BackupOptions{IncludeLog: includeLog, Version: c.Root().Version})
+				// Before the new backup takes the old one's place, so
+				// there is never one whose passphrase nobody has seen.
+				if err == nil && generate {
+					fmt.Fprintf(c.ErrOrStderr(), "passphrase: %s\n"+
+						"write it down: nothing else can restore this backup\n", pass)
+				}
 				return err
 			})
 			if err != nil {
@@ -92,10 +101,6 @@ func newBackupCmd() *cobra.Command {
 			}
 			e.Tier = tierOf(v, e.Names)
 			fmt.Fprintf(c.OutOrStdout(), "backed up %d secrets to %s\n", len(secrets), output)
-			if generate {
-				fmt.Fprintf(c.ErrOrStderr(), "passphrase: %s\n"+
-					"write it down: nothing else can restore this backup\n", pass)
-			}
 			return nil
 		},
 	}
@@ -167,6 +172,9 @@ func newRestoreCmd() *cobra.Command {
 			}
 			if force {
 				ask += " --force"
+			}
+			if err := hardenSelf(); err != nil {
+				return err
 			}
 			res, err := vault.Restore(p, f, func() (string, error) {
 				if err := requireTTY(c.InOrStdin(), ask); err != nil {

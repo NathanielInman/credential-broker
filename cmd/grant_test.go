@@ -24,6 +24,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv(envBroker) != "" {
 		os.Exit(Execute("test"))
 	}
+	hardenSelf = func() error { return nil }
 	// Every test sets its own BROKER_HOME; this catches any that forget,
 	// so none writes to the real vault or audit log.
 	var home string

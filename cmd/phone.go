@@ -47,9 +47,10 @@ const androidPackage = "com.nathanielinman.broker"
 
 var phoneNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`)
 
-// hardenSelf is harden for the phone commands, which run in-process in
-// tests, where a non-dumpable test binary would hide its /proc from the
-// approvers later tests start.
+// hardenSelf is harden for the commands a human runs that hold the
+// unwrapped private tier identity. They run in-process in tests, where a
+// non-dumpable test binary would hide its /proc from the approvers later
+// tests start, so tests replace it.
 var hardenSelf = harden
 
 func newPhoneCmd() *cobra.Command {

@@ -73,6 +73,9 @@ func newGrantCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := hardenSelf(); err != nil {
+				return err
+			}
 			id, err := v.UnlockPrivate(vault.TerminalUI(c.ErrOrStderr()))
 			if err != nil {
 				return err

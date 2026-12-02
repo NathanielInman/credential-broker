@@ -105,9 +105,8 @@ func subscription(t *testing.T, endpoint string) map[string]string {
 
 func TestPhoneEnrollRequestRm(t *testing.T) {
 	grantVault(t)
-	hardenSelf = func() error { return nil }
 	origDesktop, origLaunch := desktopWindow, launchApprover
-	t.Cleanup(func() { hardenSelf, desktopWindow, launchApprover = harden, origDesktop, origLaunch })
+	t.Cleanup(func() { desktopWindow, launchApprover = origDesktop, origLaunch })
 
 	certFile, keyFile, pool := phonetest.Cert(t)
 	addr := phonetest.FreeAddr(t)
