@@ -1,0 +1,8 @@
+# Check text out with LF everywhere, Windows included. A Windows runner
+# checks text out as CRLF by default, so a test that reads a file byte for
+# byte (a fixture, the README, an embedded stylesheet) passes on Linux and
+# fails there. dot-files' docs/bar/build.py --check wants this in every
+# suite app.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
