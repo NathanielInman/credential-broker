@@ -292,8 +292,7 @@ def sb_day_marks():
     return marks
 
 
-SB_TABS = [("Live", 17, 53.2), ("Asks", 72.2, 53.2), ("Register", 127.4, 65.6), ("Vault", 195, 62.4)]
-SB_SIBS = [("Yard ↗", 259.4, 69.2, SB_MUTE), ("Roundhouse ↗", 330.6, 112.4, SB_GREEN)]  # switchyard idle, roundhouse calm
+SB_TABS = [("Live", 17, 105), ("Asks", 124, 105), ("Register", 231, 105), ("Vault", 338, 105)]
 SB_FOOT = {
     "live": [("r", "revoke"), ("R", "revoke all"), ("e", "+1h"), ("j/k", "select"), ("h", "bundle"), ("esc", "close")],
     "register": [("/", "filter"), ("tab", "next tab"), ("esc", "close")],
@@ -305,8 +304,7 @@ SB_STATES = {
 }
 SB_MAIN_TOP = 100.6
 SB_SPOTS = {
-    "tab:live": (43.6, 82.9), "tab:asks": (98.8, 82.9), "tab:register": (160.2, 82.9), "tab:vault": (226.2, 82.9),
-    "yard": (294, 82.9), "roundhouse": (386.8, 82.9),
+    "tab:live": (69.5, 82.9), "tab:asks": (176.5, 82.9), "tab:register": (283.5, 82.9), "tab:vault": (390.5, 82.9),
     "revoke-all": (384.5, 137.0),        # live
     "revoke:0": (403.3, 193.8), "extend:0": (403.3, 223.5),  # live, the first row
     "grant-bundle": (401.8, 283.8),      # empty
@@ -433,8 +431,6 @@ def sb_chrome(state, h=SB_H, stag=None):
             look = f'fill="{SB_DIM}"'
             num = f'<tspan dx="4" fill="{SB_MUTE}">{n}</tspan>'
         out += f'<text x="{tx:.1f}" y="87.2" font-size="12" {look}>{name}{num if n != "" else ""}</text>'
-    for label, x, w, dot in SB_SIBS:
-        out += f'<circle cx="{x + 10.5:g}" cy="81.7" r="3.5" fill="{dot}"/>' + text(x + 19, 87.2, label, 12, SB_DIM)
     # The footer: the keys for this tab.
     top = h - 37.9
     out += f'<line x1="1" y1="{top + 0.5:g}" x2="{SB_W - 1}" y2="{top + 0.5:g}" stroke="{SB_LINE}"/>'
