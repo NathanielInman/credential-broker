@@ -474,8 +474,9 @@ func approve(req *requestFile, e *audit.Entry, stderr io.Writer) (requestResult,
 	// The window needs the desktop; the phone page needs an enrolled
 	// phone. Either will do, and with both, whichever approves first wins.
 	var page *phone.Server
+	id := requestID()
 	if cfg := v.Config(); cfg.Phone != nil && len(cfg.Phones()) > 0 {
-		if page, err = phone.StartRequest(*cfg.Phone, cfg.Unlock); err != nil {
+		if page, err = phone.StartRequest(*cfg.Phone, id, cfg.Unlock); err != nil {
 			fmt.Fprintf(stderr, "broker: phone page: %v\n", err)
 			page = nil
 		} else {
@@ -518,7 +519,6 @@ func approve(req *requestFile, e *audit.Entry, stderr io.Writer) (requestResult,
 		return res, requestErr(err)
 	}
 	if page != nil {
-		id := requestID()
 		go notifyPhones(p, v.Config(), id, len(secrets), req.Deadline, stderr)
 		// The app's notification would otherwise sit there until the
 		// deadline after the request was answered somewhere else.
@@ -530,7 +530,7 @@ func approve(req *requestFile, e *audit.Entry, stderr io.Writer) (requestResult,
 			fmt.Fprintf(stderr, "broker: %s\n", t)
 		}
 	}()
-	id, via, err := unlockApproved(sess, v, shown.Approve, dialog != nil, phoneUnlocks)
+	priv, via, err := unlockApproved(sess, v, shown.Approve, dialog != nil, phoneUnlocks)
 	if err != nil {
 		sess.Finish(finishText(err), true)
 		return res, requestErr(err)
@@ -542,7 +542,7 @@ func approve(req *requestFile, e *audit.Entry, stderr io.Writer) (requestResult,
 		sess.Finish("Could not grant: "+err.Error(), true)
 		return res, err
 	}
-	if res.Granted, err = grantSecrets(kr, v, e.Names, id, ttl); err != nil {
+	if res.Granted, err = grantSecrets(kr, v, e.Names, priv, ttl); err != nil {
 		sess.Finish("Could not grant: "+err.Error(), true)
 		return res, err
 	}

@@ -478,8 +478,9 @@ func fcmMessage(kind, id string, n int, ttl time.Duration) fcm.Message {
 	}
 }
 
-// requestID names one request in the app's messages, so a "done" that
-// FCM delivers before its "request" still clears it.
+// requestID names one request to the phones: in the app's messages, so a
+// "done" that FCM delivers before its "request" still clears it, and on the
+// phone page, so an answer can only ever be to the request it was given for.
 func requestID() string {
 	b := make([]byte, 9)
 	_, _ = rand.Read(b)

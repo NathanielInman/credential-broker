@@ -12,7 +12,6 @@ import (
 
 	"filippo.io/age"
 
-	"github.com/NathanielInman/credential-broker/internal/approval"
 	"github.com/NathanielInman/credential-broker/internal/config"
 	"github.com/NathanielInman/credential-broker/internal/phone/phonetest"
 )
@@ -106,7 +105,10 @@ func TestRequest(t *testing.T) {
 		{Path: "/key.txt", Recipient: "age1unused"},
 		{Recipient: id.Recipient().String(), Phone: &config.PhoneKey{Name: "pixel", Credential: "Y3JlZA", Salt: "c2FsdA", Token: TokenHash("tok")}},
 	}
-	s, err := StartRequest(pg, phones)
+	if _, err := StartRequest(pg, "", phones); err == nil {
+		t.Fatal("started a request with no ID")
+	}
+	s, err := StartRequest(pg, "req-1", phones)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +127,7 @@ func TestRequest(t *testing.T) {
 
 	s.Write([]byte(`{"type":"request","request":{"secrets":[{"name":"API_TOKEN"}]}}` + "\n"))
 	code, poll := c.do("GET", "/api/poll?after=0", nil)
-	if code != 200 || poll["next"] != float64(1) || poll["credential"] != "Y3JlZA" || poll["salt"] != "c2FsdA" || poll["rpId"] != phonetest.Host {
+	if code != 200 || poll["next"] != float64(1) || poll["id"] != "req-1" || poll["credential"] != "Y3JlZA" || poll["salt"] != "c2FsdA" || poll["rpId"] != phonetest.Host {
 		t.Fatalf("poll: %d %v", code, poll)
 	}
 	if msgs := poll["messages"].([]any); len(msgs) != 1 || msgs[0].(map[string]any)["type"] != "request" {
@@ -140,18 +142,42 @@ func TestRequest(t *testing.T) {
 		t.Fatalf("long poll: %v", poll)
 	}
 
-	if code, _ := c.do("POST", "/api/reply", approval.Reply{Type: "for", For: 300}); code != http.StatusNoContent {
-		t.Fatalf("reply: %d", code)
+	// The phone's token alone can only deny, and only the request it names.
+	for _, typ := range []string{"for", "approve"} {
+		if code, _ := c.do("POST", "/api/reply", map[string]any{"type": typ, "for": 300, "id": "req-1"}); code != http.StatusBadRequest {
+			t.Fatalf("a %s reply must come with the key: %d", typ, code)
+		}
 	}
-	if rep := <-s.Replies(); rep.Type != "for" || rep.For != 300 {
+	for _, id := range []string{"", "req-0"} {
+		if code, _ := c.do("POST", "/api/reply", map[string]any{"type": "deny", "id": id}); code != http.StatusConflict {
+			t.Fatalf("deny of request %q: %d", id, code)
+		}
+		// Not even the right key approves another request than it was
+		// touched for.
+		if code, out := c.do("POST", "/api/unlock", map[string]any{"prf": b64.EncodeToString(prf(7)), "for": 300, "id": id}); code != http.StatusConflict {
+			t.Fatalf("unlock of request %q: %d %v", id, code, out)
+		}
+	}
+	// A phone still showing the last request hears it is over, at once.
+	if code, poll := c.do("GET", "/api/poll?after=1&id=req-0", nil); code != 200 || poll["closed"] != true || len(poll["messages"].([]any)) != 0 {
+		t.Fatalf("poll for the last request: %d %v", code, poll)
+	}
+	select {
+	case u := <-s.Unlocks():
+		t.Fatalf("an answer to another request reached Unlocks: %+v", u)
+	case rep := <-s.Replies():
+		t.Fatalf("an answer to another request reached Replies: %+v", rep)
+	default:
+	}
+	if code, _ := c.do("POST", "/api/reply", map[string]any{"type": "deny", "id": "req-1"}); code != http.StatusNoContent {
+		t.Fatalf("deny: %d", code)
+	}
+	if rep := <-s.Replies(); rep.Type != "deny" {
 		t.Fatalf("reply %+v", rep)
-	}
-	if code, _ := c.do("POST", "/api/reply", approval.Reply{Type: "approve"}); code != http.StatusBadRequest {
-		t.Fatalf("an approve reply must come with the key: %d", code)
 	}
 
 	// Another key's output is refused before it goes anywhere.
-	if code, out := c.do("POST", "/api/unlock", map[string]any{"prf": b64.EncodeToString(prf(8)), "for": 300}); code != http.StatusForbidden {
+	if code, out := c.do("POST", "/api/unlock", map[string]any{"prf": b64.EncodeToString(prf(8)), "for": 300, "id": "req-1"}); code != http.StatusForbidden {
 		t.Fatalf("unlock with the wrong key: %d %v", code, out)
 	}
 	select {
@@ -168,7 +194,7 @@ func TestRequest(t *testing.T) {
 		t.Fatalf("cross-origin unlock: %v %v", res, err)
 	}
 
-	if code, _ := c.do("POST", "/api/unlock", map[string]any{"prf": b64.EncodeToString(prf(7)), "for": 300}); code != http.StatusNoContent {
+	if code, _ := c.do("POST", "/api/unlock", map[string]any{"prf": b64.EncodeToString(prf(7)), "for": 300, "id": "req-1"}); code != http.StatusNoContent {
 		t.Fatalf("unlock: %d", code)
 	}
 	u := <-s.Unlocks()

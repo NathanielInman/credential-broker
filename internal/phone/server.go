@@ -97,6 +97,7 @@ type Server struct {
 
 	// Request mode: the phones that may see it, the session's messages,
 	// and what comes back.
+	id      string
 	phones  []config.Unlock
 	replies chan approval.Reply
 	unlocks chan Unlock
@@ -143,10 +144,16 @@ func Origin(page config.PhonePage) (string, error) {
 	return u.Hostname(), nil
 }
 
-// StartRequest opens the page for one request, for the phones among
-// unlocks. The Server is the request's approval.Remote.
-func StartRequest(page config.PhonePage, unlocks []config.Unlock) (*Server, error) {
+// StartRequest opens the page for the request named id, for the phones
+// among unlocks. The Server is the request's approval.Remote. Every answer
+// must name the request, since the next one listens at the same address: a
+// touch that comes late must not approve a request its human never saw.
+func StartRequest(page config.PhonePage, id string, unlocks []config.Unlock) (*Server, error) {
+	if id == "" {
+		return nil, errors.New("a request needs an ID")
+	}
 	s := &Server{
+		id:      id,
 		replies: make(chan approval.Reply, 8),
 		unlocks: make(chan Unlock, 1),
 	}
@@ -242,8 +249,7 @@ func (s *Server) Finish(err error) {
 // Unlocks delivers each phone's checked answer to the request.
 func (s *Server) Unlocks() <-chan Unlock { return s.unlocks }
 
-// Replies is the phones' other answers (deny, a shorter duration), for
-// the session.
+// Replies is the phones' other answers (deny), for the session.
 func (s *Server) Replies() <-chan approval.Reply { return s.replies }
 
 // Write takes one message line from the session for the page to fetch.
@@ -401,6 +407,9 @@ type pollResponse struct {
 	Messages []json.RawMessage `json:"messages"`
 	Next     int               `json:"next"`
 	Closed   bool              `json:"closed"`
+	// ID names the request. The phone sends it back with each poll after
+	// the first and with its answer.
+	ID string `json:"id"`
 	// The phone's key, for navigator.credentials.get.
 	RPID       string `json:"rpId"`
 	Credential string `json:"credential"`
@@ -415,6 +424,12 @@ func (s *Server) poll(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "this phone is not enrolled")
 		return
 	}
+	if id := r.URL.Query().Get("id"); id != "" && id != s.id {
+		// The request this phone was showing is over.
+		writeJSON(w, http.StatusOK, pollResponse{Messages: []json.RawMessage{}, Closed: true, ID: s.id,
+			RPID: s.rpID, Credential: u.Phone.Credential, Salt: u.Phone.Salt})
+		return
+	}
 	after, _ := strconv.Atoi(r.URL.Query().Get("after"))
 	timeout := time.NewTimer(pollWait)
 	defer timeout.Stop()
@@ -427,6 +442,7 @@ func (s *Server) poll(w http.ResponseWriter, r *http.Request) {
 				Messages: append([]json.RawMessage{}, s.msgs[after:]...),
 				Next:     len(s.msgs),
 				Closed:   s.closed,
+				ID:       s.id,
 				RPID:     s.rpID, Credential: u.Phone.Credential, Salt: u.Phone.Salt,
 			}
 			s.delivered = max(s.delivered, res.Next)
@@ -439,7 +455,7 @@ func (s *Server) poll(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-wake:
 		case <-timeout.C:
-			writeJSON(w, http.StatusOK, pollResponse{Messages: []json.RawMessage{}, Next: after,
+			writeJSON(w, http.StatusOK, pollResponse{Messages: []json.RawMessage{}, Next: after, ID: s.id,
 				RPID: s.rpID, Credential: u.Phone.Credential, Salt: u.Phone.Salt})
 			return
 		case <-r.Context().Done():
@@ -448,22 +464,43 @@ func (s *Server) poll(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// reply takes a deny or a shorter duration from the page.
+// thisRequest checks that an answer names the request being asked.
+func (s *Server) thisRequest(w http.ResponseWriter, id string) bool {
+	switch id {
+	case s.id:
+		return true
+	case "":
+		fail(w, http.StatusConflict, "this app is older than broker on the PC and does not say which request it answers; install the app from broker's latest release")
+	default:
+		fail(w, http.StatusConflict, "that request is over")
+	}
+	return false
+}
+
+// reply takes a deny from the page. A duration picked there comes with the
+// unlock, under the key's touch: a phone's token alone decides nothing but
+// a deny.
 func (s *Server) reply(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.phone(r); !ok || !s.sameOrigin(r) {
 		fail(w, http.StatusUnauthorized, "this phone is not enrolled")
 		return
 	}
-	var rep approval.Reply
+	var rep struct {
+		Type string `json:"type"`
+		ID   string `json:"id"`
+	}
 	if !readJSON(w, r, &rep) {
 		return
 	}
-	if rep.Type != "deny" && rep.Type != "for" {
+	if rep.Type != "deny" {
 		fail(w, http.StatusBadRequest, "unknown reply")
 		return
 	}
+	if !s.thisRequest(w, rep.ID) {
+		return
+	}
 	select {
-	case s.replies <- approval.Reply{Type: rep.Type, For: rep.For}:
+	case s.replies <- approval.Reply{Type: rep.Type}:
 	case <-r.Context().Done():
 		return
 	}
@@ -480,10 +517,11 @@ func (s *Server) unlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		ID  string `json:"id"`
 		PRF string `json:"prf"`
 		For int64  `json:"for"`
 	}
-	if !readJSON(w, r, &body) {
+	if !readJSON(w, r, &body) || !s.thisRequest(w, body.ID) {
 		return
 	}
 	prf, err := b64.DecodeString(body.PRF)

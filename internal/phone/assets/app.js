@@ -273,7 +273,9 @@ function watch() {
 class Watch {
   constructor() {
     this.token = localStorage.getItem(TOKEN);
-    this.req = null; this.key = null; this.next = 0; this.picked = 0;
+    // id names the request shown; each answer carries it, so one that
+    // comes late never lands on the next request.
+    this.req = null; this.id = null; this.key = null; this.next = 0; this.picked = 0;
     this.phase = "loading"; // loading, idle, request, key, unlocking, denying, done, unenrolled
     this.status = null; this.error = null; this.done = null; this.stopped = false;
     this.timer = setInterval(() => this.tick(), 1000);
@@ -288,7 +290,7 @@ class Watch {
     while (!this.stopped) {
       let data;
       try {
-        const res = await fetch("/api/poll?after=" + this.next, { headers: { Authorization: "Bearer " + this.token }, cache: "no-store" });
+        const res = await fetch("/api/poll?after=" + this.next + (this.id ? "&id=" + encodeURIComponent(this.id) : ""), { headers: { Authorization: "Bearer " + this.token }, cache: "no-store" });
         if (res.status === 401) { this.phase = "unenrolled"; return this.render(); }
         if (!res.ok) throw new Error(res.statusText);
         data = await res.json();
@@ -299,6 +301,8 @@ class Watch {
         return this.render();
       }
       if (this.stopped) return;
+      if (!this.id) this.id = data.id;
+      else if (data.id !== this.id) data = { ...data, closed: true, messages: [] };
       this.key = { rpId: data.rpId, credential: data.credential, salt: data.salt };
       for (const m of data.messages) this.receive(m);
       this.next = data.next;
@@ -330,28 +334,32 @@ class Watch {
     }
   }
 
-  async reply(body) {
+  async deny() {
+    this.phase = "denying"; this.render();
     try {
-      await fetch("/api/reply", { method: "POST", headers: { Authorization: "Bearer " + this.token, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      await fetch("/api/reply", { method: "POST", headers: { Authorization: "Bearer " + this.token, "Content-Type": "application/json" }, body: JSON.stringify({ type: "deny", id: this.id }) });
     } catch (_) { /* the poll notices broker going away */ }
   }
 
   async approve() {
     this.phase = "key"; this.error = null; this.render();
+    const id = this.id;
     try {
       const left = new Date(this.req.deadline) - Date.now();
       const got = await navigator.credentials.get({ publicKey: {
         rpId: this.key.rpId, challenge: random(32), userVerification: "discouraged",
-        timeout: Math.max(10000, left),
+        timeout: Math.max(1000, left),
         allowCredentials: [{ type: "public-key", id: b64.dec(this.key.credential) }],
         extensions: { prf: { eval: { first: b64.dec(this.key.salt) } } },
       } });
+      // The request may have ended while the key prompt covered the page.
+      if (this.stopped || this.phase !== "key" || this.id !== id) return;
       const prf = prfOf(got);
       if (!prf) throw new Error("The key gave no PRF output.");
       this.phase = "unlocking"; this.status = null; this.render();
       const res = await fetch("/api/unlock", {
         method: "POST", headers: { Authorization: "Bearer " + this.token, "Content-Type": "application/json" },
-        body: JSON.stringify({ prf: b64.enc(prf), for: this.picked || this.req.for }),
+        body: JSON.stringify({ id, prf: b64.enc(prf), for: this.picked || this.req.for }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -407,7 +415,7 @@ class Watch {
 
     let forView = human(picked);
     if (open && (r.choices || []).length > 1) {
-      forView = el("select", { onchange: (e) => { this.picked = Number(e.target.value); this.reply({ type: "for", for: this.picked }); } });
+      forView = el("select", { onchange: (e) => { this.picked = Number(e.target.value); } });
       for (const c of [...r.choices].sort((a, b) => b - a)) {
         forView.append(el("option", { value: String(c), selected: c === picked }, human(c) + (c === r.for ? " (asked)" : "")));
       }
@@ -426,7 +434,7 @@ class Watch {
       action = el("div", {}, this.error ? errorBox(this.error) : null,
         el("div", { class: "buttons" },
           el("button", { class: "primary", onclick: () => this.approve() }, "Approve with security key"),
-          el("button", { onclick: () => { this.reply({ type: "deny" }); this.phase = "denying"; this.render(); } }, "Deny")));
+          el("button", { onclick: () => this.deny() }, "Deny")));
     }
 
     app.replaceChildren(

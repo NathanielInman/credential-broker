@@ -32,6 +32,8 @@ var b64url = base64.RawURLEncoding
 
 // testPhone acts as a phone's page against the phone page at origin.
 type testPhone struct {
+	// id names the request the last poll was about.
+	id     string
 	t      *testing.T
 	http   *http.Client
 	origin string
@@ -40,6 +42,10 @@ type testPhone struct {
 
 func (p *testPhone) call(method, path string, body any) (int, map[string]any, error) {
 	var rd io.Reader
+	// Answers name the request, as the page's do.
+	if m, ok := body.(map[string]any); ok && (path == "/api/unlock" || path == "/api/reply") {
+		m["id"] = p.id
+	}
 	if body != nil {
 		data, _ := json.Marshal(body)
 		rd = bytes.NewReader(data)
@@ -71,6 +77,7 @@ func (p *testPhone) poll(after *int, want string) map[string]any {
 			p.t.Fatalf("poll: %d %v", code, out)
 		}
 		*after = int(out["next"].(float64))
+		p.id, _ = out["id"].(string)
 		for _, m := range out["messages"].([]any) {
 			if m := m.(map[string]any); m["type"] == want {
 				return m
@@ -319,6 +326,35 @@ func TestPhoneBesideWindow(t *testing.T) {
 	entries := auditLog(t, "--name", "API_TOKEN")
 	if e := entries[len(entries)-1]; e.Action != audit.Request || !e.OK || e.Via != "phone pixel" {
 		t.Errorf("audit entry %+v", e)
+	}
+}
+
+// TestPhoneAfterWindowCrash: a window that crashes leaves the request to
+// the phone, and nothing on the desktop can approve it any more.
+func TestPhoneAfterWindowCrash(t *testing.T) {
+	grantVault(t)
+	prf := bytes.Repeat([]byte{7}, 32)
+	ph := enrollDirect(t, prf)
+	useWindow(t, "crash")
+	reqDone := make(chan string, 1)
+	go func() {
+		var o, e bytes.Buffer
+		run("test", []string{"request", "API_TOKEN"}, strings.NewReader(""), &o, &e)
+		reqDone <- o.String() + e.String()
+	}()
+	after := 0
+	ph.poll(&after, "request")
+	select {
+	case out := <-reqDone:
+		t.Fatalf("the crash ended the request: %s", out)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if code, out, err := ph.call("POST", "/api/unlock", map[string]any{"prf": b64url.EncodeToString(prf), "for": 3600}); err != nil || code != http.StatusNoContent {
+		t.Fatalf("unlock: %d %v %v", code, out, err)
+	}
+	ph.poll(&after, "done")
+	if out := <-reqDone; !strings.Contains(out, "granted API_TOKEN for 1h") || !strings.Contains(out, "closed unexpectedly") {
+		t.Fatalf("request said %s", out)
 	}
 }
 
