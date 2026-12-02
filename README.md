@@ -485,7 +485,7 @@ The lamp is one glyph. Gray means nothing is granted. A pie that drains means so
 | `missed` | A request timed out and you haven't granted or dismissed it. |
 | `locked` | The screen lock revoked everything (with `lock.on_screen_lock = "revoke"`). |
 
-Click it and the panel opens out of the icon, on whichever edge and monitor your bar is on. On Hyprland it asks the compositor where the click was, the same way Roundhouse and Switchyard do, so the three panels open from their own icons and hand over to each other from the same spot. Elsewhere it opens centered. It has four tabs:
+Click it and the panel opens out of the icon, on whichever edge and monitor your bar is on. On Hyprland it asks the compositor where the click was. Elsewhere it opens centered. It has four tabs:
 
 | Tab | What it answers |
 |---|---|
@@ -553,7 +553,7 @@ secrets = ["CLOUDFLARE_*"]
 for = "2h"
 ```
 
-With Switchyard or Roundhouse running, the tab row ends with a link to each (`Yard ↗`, `Roundhouse ↗`), whose dot is that program's own lamp. A click closes this panel and opens that one from the same icon. Opening any drawer in the bar closes whichever one was open, Signal Box included: every app keeps to [bar-anchor](https://github.com/NathanielInman/bar-anchor)'s one-drawer rule, which Signal Box speaks from Go. None of them needs the others; a sibling that isn't running just isn't linked.
+Opening any drawer in the bar closes whichever one was open, Signal Box included: every app keeps to [bar-anchor](https://github.com/NathanielInman/bar-anchor)'s one-drawer rule, which Signal Box speaks from Go.
 
 Signal Box runs on Linux with Wayland for now. A macOS menu bar extra and a Windows tray flyout are planned; `broker board --json` works everywhere today.
 

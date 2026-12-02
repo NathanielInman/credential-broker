@@ -298,8 +298,7 @@ Pieces:
   `broker board serve` in a session of its own, outside waybar's process
   tree, and retries. `--json` prints the snapshot and exits.
 - `broker board serve` listens on `board.sock` (JSON lines, one reply each:
-  `ping`, `snapshot`, `toggle`, `show`, `hide`, `board_visible`, the same
-  shapes as Roundhouse's and Switchyard's). It runs `broker-board` on the
+  `ping`, `snapshot`, `toggle`, `show`, `hide`, `board_visible`). It runs `broker-board` on the
   first open, keeps it loaded while hidden for `board.linger`, and while the
   panel shows pushes a snapshot each second when it changed. The page's
   actions come back as JSON and are carried out by running this broker's own
@@ -314,7 +313,7 @@ Pieces:
   edges with exclusive zone 0, so it covers the monitor less the bar; it maps
   on `show` on the monitor whose connector (DP-2) the anchor names,
   with exclusive keyboard. The page places the panel against the bar's edge,
-  centered on the click and clamped to the screen (Roundhouse's `place`),
+  centered on the click and clamped to the screen,
   scales it out of the click point, and on close sends `hidden` after the
   animation, which unmaps the surface. A click outside the panel closes it.
   Every string from an agent (reasons, directories) goes in as text nodes.
@@ -340,13 +339,6 @@ a secret are the import checking it, not use), no description, a public
 secret whose name reads as a secret (`PASSWORD`, `TOKEN`, `_KEY` and the
 like), a value older than `vault.rotate_after`, and a private secret not in
 a bundle approved at least 15 times and 2.5 times per day it was approved.
-
-Siblings follow Roundhouse's rules: discovery is `$SWITCHYARD_RUNTIME_DIR`
-or `$XDG_RUNTIME_DIR/switchyard/yard.sock`, and the same for Roundhouse's
-`rh.sock`; a 300 ms deadline; loose JSON. Opening sends `hide` to both;
-the tab row's link sends `show` with the same anchor and hides this panel.
-The link's dot is Switchyard's `aggregate.phase` or Roundhouse's
-`lamp.level`.
 
 Not yet: macOS (a menu bar extra) and Windows (a tray flyout). `bar` and
 `board --json` work on every platform; `board` itself says it needs Linux.
