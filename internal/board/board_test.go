@@ -3,6 +3,7 @@ package board
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -304,5 +305,58 @@ func TestWho(t *testing.T) {
 		if got := Who(tc.chain, tc.action); got != tc.want {
 			t.Errorf("Who(%v) = %q, want %q", tc.chain, got, tc.want)
 		}
+	}
+}
+
+// A sandbox that shares the runtime directory cannot point asks somewhere
+// else to have the host write or remove files there.
+func TestAsksLinkedElsewhere(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on windows")
+	}
+	run, victim := t.TempDir(), t.TempDir()
+	for _, f := range []string{"config.json", "77.json"} {
+		if err := os.WriteFile(filepath.Join(victim, f), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(victim, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(run, "asks")
+	if err := os.Symlink(victim, dir); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if got := ReadAsks(dir, now, nil); len(got) != 0 {
+		t.Fatalf("read %+v through a link", got)
+	}
+	if WriteAsk(dir, Ask{Names: []string{"A"}, PID: 10, Deadline: now}) == nil {
+		t.Error("wrote through a link")
+	}
+	RemoveAsk(dir, 77)
+	entries, _ := os.ReadDir(victim)
+	if fi, _ := os.Stat(victim); len(entries) != 2 || fi.Mode().Perm() != 0o755 {
+		t.Fatalf("%d files left, mode %v", len(entries), fi.Mode())
+	}
+}
+
+// Files that are not open requests are left alone.
+func TestAsksOtherFiles(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "asks")
+	now := time.Now()
+	if err := WriteAsk(dir, Ask{Names: []string{"A"}, PID: 10, Deadline: now.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"package.json", "12.json"} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte("not an ask"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := ReadAsks(dir, now, nil); len(got) != 1 {
+		t.Fatalf("read %+v", got)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 3 {
+		t.Fatalf("%d files left, want 3", len(entries))
 	}
 }
