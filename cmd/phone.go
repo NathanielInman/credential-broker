@@ -525,11 +525,9 @@ func fcmTo(ctx context.Context, p paths.Paths, token string, m fcm.Message) erro
 // notifyPhones tells each enrolled phone that a request for n secrets is
 // waiting until deadline. Failures go to stderr; the page works without.
 func notifyPhones(p paths.Paths, cfg *config.Config, id string, n int, deadline time.Time, stderr io.Writer) {
-	key, err := vapidKey(p)
-	if err != nil {
-		fmt.Fprintf(stderr, "broker: phone notification: %v\n", err)
-		return
-	}
+	// Only a page's push needs the VAPID key: a bad one leaves the app's
+	// notifications be.
+	key, keyErr := vapidKey(p)
 	body := "An agent is asking for a secret."
 	if n > 1 {
 		body = fmt.Sprintf("An agent is asking for %d secrets.", n)
@@ -541,6 +539,8 @@ func notifyPhones(p paths.Paths, cfg *config.Config, id string, n int, deadline 
 		switch {
 		case u.Phone.FCM != "":
 			err = fcmTo(context.Background(), p, u.Phone.FCM, fcmMessage("request", id, n, ttl))
+		case u.Phone.Push != nil && keyErr != nil:
+			err = keyErr
 		case u.Phone.Push != nil:
 			err = pushTo(context.Background(), key, *cfg.Phone, *u.Phone.Push, m)
 		default:

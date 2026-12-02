@@ -110,6 +110,13 @@ func TestSend(t *testing.T) {
 	if err := Send(context.Background(), srv.Client(), sub, m, key, "https://broker.example"); err != ErrGone {
 		t.Fatalf("Send to a gone subscription: %v", err)
 	}
+
+	// The endpoint's path is a capability: no failure prints it.
+	srv.Close()
+	err = Send(context.Background(), srv.Client(), sub, m, key, "https://broker.example")
+	if err == nil || strings.Contains(err.Error(), "abc") || !strings.Contains(err.Error(), "push service") {
+		t.Fatalf("Send to a dead service: %v", err)
+	}
 }
 
 // checkVAPID verifies the JWT in auth against key, as a push service

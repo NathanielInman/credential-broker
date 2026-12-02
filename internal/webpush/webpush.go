@@ -20,7 +20,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -191,7 +190,9 @@ type Message struct {
 func Send(ctx context.Context, client *http.Client, sub Subscription, m Message, key *Key, subject string) error {
 	endpoint, err := url.Parse(sub.Endpoint)
 	if err != nil || (endpoint.Scheme != "https" && endpoint.Scheme != "http") || endpoint.Host == "" {
-		return fmt.Errorf("push endpoint %q is not a URL", sub.Endpoint)
+		// The endpoint is a capability, and errors end up in an agent's
+		// transcript.
+		return errors.New("the phone's push endpoint is not a URL")
 	}
 	body, err := Encrypt(sub, m.Payload)
 	if err != nil {
@@ -217,15 +218,19 @@ func Send(ctx context.Context, client *http.Client, sub Subscription, m Message,
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		// Without the URL, which url.Error has in it.
+		var uerr *url.Error
+		if errors.As(err, &uerr) {
+			err = uerr.Err
+		}
+		return fmt.Errorf("push service %s: %w", endpoint.Host, err)
 	}
 	defer resp.Body.Close()
-	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 	switch {
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
 		return ErrGone
 	case resp.StatusCode/100 != 2:
-		return fmt.Errorf("push service: %s: %s", resp.Status, bytes.TrimSpace(msg))
+		return fmt.Errorf("push service %s: %s", endpoint.Host, resp.Status)
 	}
 	return nil
 }
