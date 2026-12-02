@@ -99,8 +99,9 @@ object Notifications {
             val lines = buildList {
                 if (n > 1) add(names)
                 add("For ${human(details.forSecs)}")
-                if (details.reason.isNotEmpty()) add("“${details.reason}”")
+                // What broker found out comes before what the agent says.
                 details.chain().takeIf { it.isNotEmpty() }?.let { add("Asked by " + it.joinToString(" < ")) }
+                if (details.reason.isNotEmpty()) add("Agent says (unverified): “${details.reasonLine()}”")
             }
             b.setContentTitle(title)
                 .setContentText(lines.first())

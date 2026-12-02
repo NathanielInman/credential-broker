@@ -5,3 +5,6 @@ local.properties
 .kotlin/
 *.iml
 captures/
+*.jks
+*.keystore
+google-services.json

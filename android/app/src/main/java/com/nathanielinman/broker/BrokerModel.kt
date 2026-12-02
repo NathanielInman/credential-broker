@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.Base64
 
 /** How a request ended, in broker's words. */
@@ -42,6 +43,8 @@ sealed interface Screen {
     data class Idle(val note: String? = null, val problem: Boolean = false) : Screen
 
     data class Asking(
+        /** Names the request on the PC; every answer carries it. */
+        val id: String,
         val request: Request,
         val phase: Phase = Phase.Request,
         val picked: Long = request.forSecs,
@@ -54,12 +57,18 @@ sealed interface Screen {
 }
 
 /**
- * The screen once [r] arrives. A poll from the start sees the open
- * request again, which keeps what the human has done with it so far; a
- * request after one that is over starts fresh, not with its outcome.
+ * The screen once request [id], [r], arrives. A poll from the start sees the
+ * open request again, which keeps what the human has done with it so far;
+ * another request starts fresh, with nothing of the one before.
  */
-fun Screen.showing(r: Request): Screen =
-    if (this is Screen.Asking && phase != Phase.Done) copy(request = r) else Screen.Asking(r)
+fun Screen.showing(id: String, r: Request): Screen =
+    if (this is Screen.Asking && this.id == id && phase != Phase.Done) copy(request = r) else Screen.Asking(id, r)
+
+/**
+ * Whether a key answer asked for on request [id] may still be sent: the
+ * screen must have shown that request, waiting on the key, all along.
+ */
+fun Screen.stillWaits(id: String): Boolean = this is Screen.Asking && this.id == id && phase == Phase.Key
 
 /**
  * The screen once broker says a request is over with [o]. Only a grant
@@ -94,6 +103,9 @@ class BrokerModel(app: Application) : AndroidViewModel(app) {
     private var working: Job? = null
     private var foreground = false
 
+    /** Whether [working] is reading the key, and has sent nothing yet. */
+    private var waitingOnKey = false
+
     init {
         viewModelScope.launch {
             Events.pushed.collect {
@@ -103,7 +115,13 @@ class BrokerModel(app: Application) : AndroidViewModel(app) {
         }
         // An open request waits on the key straight away: touching it is
         // the approval, so there is no button to press first.
-        viewModelScope.launch { _screen.collect { listen() } }
+        viewModelScope.launch {
+            _screen.collect {
+                // Once a request is over the key must not be read for it.
+                if (it is Screen.Asking && it.phase == Phase.Done && waitingOnKey) working?.cancel()
+                listen()
+            }
+        }
     }
 
     // ------------------------------------------------------------ requests
@@ -157,9 +175,12 @@ class BrokerModel(app: Application) : AndroidViewModel(app) {
         watching = viewModelScope.launch {
             if (_screen.value !is Screen.Asking) _screen.value = Screen.Loading
             var next = 0
+            // The request this watch is about, from the first poll on.
+            var id = ""
             while (isActive) {
                 val data = try {
-                    withContext(Dispatchers.IO) { a.get("/api/poll?after=$next", readTimeoutMs = 35_000) }
+                    val about = if (id.isEmpty()) "" else "&id=${query(id)}"
+                    withContext(Dispatchers.IO) { a.get("/api/poll?after=$next$about", readTimeoutMs = 35_000) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: ApiError) {
@@ -176,21 +197,35 @@ class BrokerModel(app: Application) : AndroidViewModel(app) {
                     ended("Lost the PC (${e.message}).", problem = true)
                     return@launch
                 }
-                key = runCatching {
-                    KeyInfo(data.getString("rpId"), b64d(data.getString("credential")), b64d(data.getString("salt")))
-                }.getOrNull()
-                data.optJSONArray("messages").objects().forEach(::receive)
-                next = data.optInt("next", next)
+                val now = data.optString("id")
+                if (now.isEmpty()) {
+                    ended("broker on the PC is older than this app. Update it there.", problem = true)
+                    return@launch
+                }
+                if (id.isEmpty()) id = now
+                val over = now != id
+                if (!over) {
+                    val rpId = data.optString("rpId")
+                    if (!a.owns(rpId)) {
+                        ended("The PC asked for a key that isn't its own ($rpId).", problem = true)
+                        return@launch
+                    }
+                    key = runCatching {
+                        KeyInfo(rpId, b64d(data.getString("credential")), b64d(data.getString("salt")))
+                    }.getOrNull()
+                    data.optJSONArray("messages").objects().forEach { receive(id, it) }
+                    next = data.optInt("next", next)
+                }
                 val s = _screen.value
-                if (data.optBoolean("closed") && !(s is Screen.Asking && s.phase == Phase.Done)) {
+                if ((over || data.optBoolean("closed")) && !(s is Screen.Asking && s.phase == Phase.Done)) {
                     if (s is Screen.Asking) {
                         _screen.value = s.copy(phase = Phase.Done, outcome = s.outcome ?: Outcome("This request is over", true))
                     } else {
                         _screen.value = Screen.Idle()
                     }
                 }
-                val now = _screen.value
-                if (now is Screen.Asking && now.phase == Phase.Done) {
+                val shown = _screen.value
+                if (shown is Screen.Asking && shown.phase == Phase.Done) {
                     Notifications.clearRequest(ctx)
                     return@launch
                 }
@@ -210,11 +245,13 @@ class BrokerModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun receive(m: JSONObject) {
+    private fun receive(id: String, m: JSONObject) {
         when (m.optString("type")) {
             "request" -> {
                 val r = Request.parse(m.optJSONObject("request") ?: return)
-                _screen.update { s -> s.showing(r) }
+                val before = _screen.value
+                if (before is Screen.Asking && before.id != id && waitingOnKey) working?.cancel()
+                _screen.update { s -> s.showing(id, r) }
             }
             // The window's own steps (touch the key on the PC) mean nothing
             // here; only what follows this phone's answer is shown.
@@ -226,20 +263,17 @@ class BrokerModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun pick(secs: Long) {
+        // It goes to the PC with the key's answer, never on its own.
         _screen.update { s -> if (s is Screen.Asking) s.copy(picked = secs) else s }
-        reply(JSONObject().put("type", "for").put("for", secs))
     }
 
     fun deny() {
+        val id = (_screen.value as? Screen.Asking)?.id ?: return
         // Denying stops the wait on the key; its cancellation sees Denying and leaves it.
         _screen.update { s -> if (s is Screen.Asking) s.copy(phase = Phase.Denying, error = null) else s }
         working?.cancel()
-        reply(JSONObject().put("type", "deny"))
-    }
-
-    private fun reply(body: JSONObject) {
         val a = api ?: return
-        viewModelScope.launch(Dispatchers.IO) { runCatching { a.post("/api/reply", body) } }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { a.deny(id) } }
     }
 
     /** Waits for the key, asks it for its PRF output (a touch) and sends that to the PC. */
@@ -249,24 +283,32 @@ class BrokerModel(app: Application) : AndroidViewModel(app) {
         val a = api ?: return
         val r = reader ?: return
         _screen.value = s.copy(phase = Phase.Key, error = null)
+        waitingOnKey = true
         working = viewModelScope.launch {
             try {
                 val prf = r.use { session, state -> Fido.prf(session, k.rpId, k.credential, k.salt, state) }
-                _screen.update { cur -> if (cur is Screen.Asking && cur.phase == Phase.Key) cur.copy(phase = Phase.Unlocking, status = null) else cur }
-                val picked = (_screen.value as? Screen.Asking)?.picked ?: s.picked
                 try {
+                    // The request may have ended, or another taken its
+                    // place, between the touch and here.
+                    val now = _screen.value
+                    if (!now.stillWaits(s.id)) return@launch
+                    waitingOnKey = false
+                    _screen.update { cur -> if (cur.stillWaits(s.id)) (cur as Screen.Asking).copy(phase = Phase.Unlocking, status = null) else cur }
+                    val picked = (now as Screen.Asking).picked
                     withContext(Dispatchers.IO) {
-                        a.post("/api/unlock", JSONObject().put("prf", b64e(prf)).put("for", picked))
+                        a.post("/api/unlock", JSONObject().put("id", s.id).put("prf", b64e(prf)).put("for", picked))
                     }
                 } finally {
                     prf.fill(0)
                 }
             } catch (e: CancellationException) {
-                _screen.update { cur -> if (cur is Screen.Asking && cur.phase == Phase.Key) cur.copy(phase = Phase.Request) else cur }
+                _screen.update { cur -> if (cur.stillWaits(s.id)) (cur as Screen.Asking).copy(phase = Phase.Request) else cur }
                 throw e
             } catch (e: Throwable) {
                 val msg = if (e is ApiError || e is Unreachable) e.message else Fido.explain(e)
-                _screen.update { cur -> if (cur is Screen.Asking && cur.phase != Phase.Done) cur.copy(phase = Phase.Request, error = msg) else cur }
+                _screen.update { cur ->
+                    if (cur is Screen.Asking && cur.id == s.id && cur.phase != Phase.Done) cur.copy(phase = Phase.Request, error = msg) else cur
+                }
             }
         }
     }
@@ -293,6 +335,7 @@ class BrokerModel(app: Application) : AndroidViewModel(app) {
         val (origin, token) = parsed
         watching?.cancel()
         working?.cancel()
+        waitingOnKey = false
         working = viewModelScope.launch {
             var step = EnrollStep.Connecting
             fun at(s: EnrollStep) {
@@ -304,6 +347,7 @@ class BrokerModel(app: Application) : AndroidViewModel(app) {
                 val enroll = Api(origin, token)
                 val opts = withContext(Dispatchers.IO) { enroll.get("/api/enroll") }
                 val rpId = opts.getString("rpId")
+                if (!enroll.owns(rpId)) throw KeyError("The PC asked for a key that isn't its own ($rpId).")
                 val userId = b64d(opts.getString("userId"))
                 val salt = b64d(opts.getString("salt"))
                 val fcm = opts.optJSONObject("fcm")?.let {
@@ -384,6 +428,7 @@ class BrokerModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private val enc = Base64.getUrlEncoder().withoutPadding()
         private val dec = Base64.getUrlDecoder()
+        fun query(s: String): String = URLEncoder.encode(s, "UTF-8")
         fun b64e(b: ByteArray): String = enc.encodeToString(b)
         fun b64d(s: String): ByteArray = dec.decode(s)
     }

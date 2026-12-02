@@ -37,7 +37,9 @@ class KeyReader(private val activity: Activity) {
             if (taken.getAndSet(true)) return
             worker.execute {
                 val result = runCatching { Fido.withSession(device) { block(it, state) } }
-                stop()
+                // Cancelled, it has been stopped already, and the key may
+                // be wanted for another request by now.
+                if (cont.isActive) stop()
                 result.fold({ cont.resume(it) }, { cont.resumeWithException(it) })
             }
         }

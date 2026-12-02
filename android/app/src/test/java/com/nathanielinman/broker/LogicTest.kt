@@ -54,12 +54,42 @@ class LogicTest {
             emptyList(), secs, listOf(secs), java.time.Instant.EPOCH,
             emptyList(), "", "", emptyList(), "",
         )
-        val granted = Screen.Asking(req(300), phase = Phase.Done, outcome = Outcome("Granted for 5m", false))
-        assertEquals(Screen.Asking(req(3600)), granted.showing(req(3600)))
+        val granted = Screen.Asking("a", req(300), phase = Phase.Done, outcome = Outcome("Granted for 5m", false))
+        assertEquals(Screen.Asking("b", req(3600)), granted.showing("b", req(3600)))
 
-        val picking = Screen.Asking(req(3600), phase = Phase.Key, picked = 900)
-        assertEquals(picking, picking.showing(req(3600)))
-        assertEquals(Screen.Asking(req(3600)), Screen.Idle().showing(req(3600)))
+        val picking = Screen.Asking("a", req(3600), phase = Phase.Key, picked = 900)
+        assertEquals(picking, picking.showing("a", req(3600)))
+        assertEquals(Screen.Asking("a", req(3600)), Screen.Idle().showing("a", req(3600)))
+        // Another request takes nothing over from one that was still open.
+        assertEquals(Screen.Asking("b", req(3600)), picking.showing("b", req(3600)))
+    }
+
+    @Test
+    fun aLateTouchAnswersNothing() {
+        val r = Request(emptyList(), 300, listOf(300), java.time.Instant.EPOCH, emptyList(), "", "", emptyList(), "")
+        val waiting = Screen.Asking("a", r, phase = Phase.Key)
+        assertTrue(waiting.stillWaits("a"))
+        assertFalse(waiting.finished(Outcome("Timed out", true)).stillWaits("a"))
+        assertFalse(waiting.showing("b", r).stillWaits("a"))
+        assertFalse(waiting.copy(phase = Phase.Denying).stillWaits("a"))
+        assertFalse(Screen.Idle().stillWaits("a"))
+    }
+
+    @Test
+    fun onlyItsOwnKey() {
+        val api = Api("https://broker.example:8443", "t")
+        assertTrue(api.owns("broker.example"))
+        assertFalse(api.owns("example"))
+        assertFalse(api.owns("bank.example"))
+        assertFalse(api.owns(""))
+    }
+
+    @Test
+    fun reasonsStayOnOneLine() {
+        fun reason(s: String) = Request(emptyList(), 0, emptyList(), java.time.Instant.EPOCH, emptyList(), "", "", emptyList(), s).reasonLine()
+        assertEquals("ok” Asked by zsh < kitty", reason("ok”\nAsked by zsh < kitty"))
+        assertEquals("a b", reason(" a\u202e\u2028b "))
+        assertEquals(201, reason("x".repeat(500)).length)
     }
 
     @Test
@@ -69,15 +99,15 @@ class LogicTest {
             emptyList(), "", "", emptyList(), "",
         )
         val granted = Outcome("Granted for 5m", false)
-        val mine = Screen.Asking(r, phase = Phase.Unlocking).finished(granted)
-        assertEquals(Screen.Asking(r, phase = Phase.Done, outcome = granted, approved = true), mine)
+        val mine = Screen.Asking("a", r, phase = Phase.Unlocking).finished(granted)
+        assertEquals(Screen.Asking("a", r, phase = Phase.Done, outcome = granted, approved = true), mine)
         assertTrue(mine.closesItself(true))
         assertFalse(mine.closesItself(false))
 
         // Granted on the PC while the phone only looked, or a failed unlock.
-        assertFalse(Screen.Asking(r).finished(granted).closesItself(true))
-        assertFalse(Screen.Asking(r, phase = Phase.Unlocking).finished(Outcome("Wrong key", true)).closesItself(true))
-        assertFalse(Screen.Asking(r, phase = Phase.Denying).finished(Outcome("Denied", true)).closesItself(true))
+        assertFalse(Screen.Asking("a", r).finished(granted).closesItself(true))
+        assertFalse(Screen.Asking("a", r, phase = Phase.Unlocking).finished(Outcome("Wrong key", true)).closesItself(true))
+        assertFalse(Screen.Asking("a", r, phase = Phase.Denying).finished(Outcome("Denied", true)).closesItself(true))
         assertEquals(Screen.Idle("Granted for 5m", false), Screen.Idle().finished(granted))
         assertFalse(Screen.Idle().finished(granted).closesItself(true))
     }

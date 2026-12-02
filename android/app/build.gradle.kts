@@ -52,7 +52,9 @@ android {
         }
         release {
             isMinifyEnabled = false
-            signingConfig = personal ?: signingConfigs.getByName("debug")
+            // Releases are signed after the build (-PbrokerUnsigned), by a
+            // step that runs no build plugins.
+            signingConfig = if (hasProperty("brokerUnsigned")) null else personal ?: signingConfigs.getByName("debug")
         }
     }
 

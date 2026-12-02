@@ -4,7 +4,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import org.json.JSONObject
 import kotlin.concurrent.thread
 
 /** The Deny button on a request's notification. */
@@ -16,7 +15,7 @@ class DenyReceiver : BroadcastReceiver() {
         val pending = goAsync()
         thread {
             try {
-                Api(e.origin, e.token).post("/api/reply", JSONObject().put("type", "deny"), readTimeoutMs = 8_000)
+                Api(e.origin, e.token).deny(id)
                 Notifications.clearRequest(ctx, id)
             } catch (err: Exception) {
                 Notifications.clearRequest(ctx, id)

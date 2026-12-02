@@ -61,6 +61,12 @@ data class Request(
             "Approving replaces the ${if (one) "grant with a new one" else "grants with new ones"} for the time below."
     }
 
+    /** [reason] on one line and not too long, so in a notification it can't pass for lines of broker's own. */
+    fun reasonLine(): String {
+        val line = reason.replace(Regex("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\s]+"), " ").trim()
+        return if (line.length > 200) line.take(200) + "…" else line
+    }
+
     /** [path] with the home directory shortened to ~. */
     fun tilde(path: String): String = when {
         home.isEmpty() || path.isEmpty() -> path

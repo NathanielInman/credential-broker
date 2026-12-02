@@ -29,6 +29,17 @@ class Api(private val origin: String, private val token: String) {
     fun post(path: String, body: JSONObject, readTimeoutMs: Int = 30_000): JSONObject =
         call("POST", path, body, readTimeoutMs)
 
+    /** Denies request [id]. */
+    fun deny(id: String): JSONObject =
+        post("/api/reply", JSONObject().put("type", "deny").put("id", id), readTimeoutMs = 8_000)
+
+    /**
+     * Whether [rpId] is this origin's own. A browser checks that for a page;
+     * the app talks to the key itself, so it has to, or a hostile origin
+     * could have the key answer for some other site.
+     */
+    fun owns(rpId: String): Boolean = rpId == URL(origin).host
+
     private fun call(method: String, path: String, body: JSONObject?, readTimeoutMs: Int): JSONObject {
         val conn = URL(origin + path).openConnection() as HttpURLConnection
         try {

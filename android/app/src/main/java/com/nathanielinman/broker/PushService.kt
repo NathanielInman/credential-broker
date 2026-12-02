@@ -19,7 +19,7 @@ class PushService : FirebaseMessagingService() {
             "request" -> {
                 if (id.isNotEmpty() && Store.isDone(this, id)) return
                 val deadline = runCatching { Instant.parse(d["deadline"]) }.getOrDefault(Instant.now().plusSeconds(60))
-                Notifications.showRequest(this, id, d["count"]?.toIntOrNull() ?: 1, deadline, details())
+                Notifications.showRequest(this, id, d["count"]?.toIntOrNull() ?: 1, deadline, details(id))
                 Events.pushed.tryEmit(Unit)
             }
             "done" -> {
@@ -33,11 +33,12 @@ class PushService : FirebaseMessagingService() {
         }
     }
 
-    /** The waiting request from the PC, if it answers quickly. */
-    private fun details(): Request? {
+    /** Request [id] from the PC, if it is the one open there and the PC answers quickly. */
+    private fun details(id: String): Request? {
         val e = Store.enrollment(this) ?: return null
         return runCatching {
-            val poll = Api(e.origin, e.token).get("/api/poll?after=0", readTimeoutMs = 5_000)
+            val poll = Api(e.origin, e.token).get("/api/poll?after=0&id=${BrokerModel.query(id)}", readTimeoutMs = 5_000)
+            if (poll.optString("id") != id) return null
             poll.optJSONArray("messages").objects().firstOrNull { it.optString("type") == "request" }
                 ?.optJSONObject("request")?.let(Request::parse)
         }.onFailure { Log.i("broker", "request details: ${it.message}") }.getOrNull()
