@@ -13,6 +13,7 @@ import (
 	"filippo.io/age"
 
 	"github.com/NathanielInman/credential-broker/internal/agenterr"
+	"github.com/NathanielInman/credential-broker/internal/config"
 	"github.com/NathanielInman/credential-broker/internal/paths"
 )
 
@@ -435,5 +436,69 @@ func assertNoStaging(t *testing.T, p paths.Paths) {
 	left, _ := filepath.Glob(filepath.Join(filepath.Dir(p.Data), ".broker-restore-*"))
 	if len(left) > 0 {
 		t.Errorf("staging left behind: %v", left)
+	}
+}
+
+// swapDirs is a vault directory holding "old" and a staged one holding
+// "new", as Restore has them before swap.
+func swapDirs(t *testing.T) (p paths.Paths, staged, old string) {
+	t.Helper()
+	base := t.TempDir()
+	p = paths.Paths{Config: filepath.Join(base, "config"), Data: filepath.Join(base, "data")}
+	stage := filepath.Join(base, ".broker-restore-1")
+	staged, old = filepath.Join(stage, "data"), filepath.Join(stage, "old")
+	for dir, what := range map[string]string{p.Data: "old", staged: "new", p.Config: ""} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if what != "" {
+			if err := os.WriteFile(filepath.Join(dir, "which"), []byte(what), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := os.WriteFile(p.ConfigFile(), []byte("old config"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p, staged, old
+}
+
+func readString(t *testing.T, file string) string {
+	t.Helper()
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestSwap(t *testing.T) {
+	p, staged, old := swapDirs(t)
+	if keep, err := swap(p, staged, old, &config.Config{}); err != nil || keep {
+		t.Fatalf("swap = %v, %v", keep, err)
+	}
+	if got := readString(t, filepath.Join(p.Data, "which")); got != "new" {
+		t.Fatalf("data is %q", got)
+	}
+	if entries, _ := os.ReadDir(p.Config); len(entries) != 1 || entries[0].Name() != "config.json" {
+		t.Fatalf("config directory holds %v", entries)
+	}
+}
+
+// A swap that cannot finish puts the old vault back, and never leaves its
+// caller free to delete the only copy of it.
+func TestSwapRollsBack(t *testing.T) {
+	p, staged, old := swapDirs(t)
+	if err := os.RemoveAll(staged); err != nil {
+		t.Fatal(err)
+	}
+	if keep, err := swap(p, staged, old, &config.Config{}); err == nil || keep {
+		t.Fatalf("swap = %v, %v; want it undone", keep, err)
+	}
+	if got := readString(t, filepath.Join(p.Data, "which")); got != "old" {
+		t.Fatalf("data is %q", got)
+	}
+	if got := readString(t, p.ConfigFile()); got != "old config" {
+		t.Fatalf("config is %q", got)
 	}
 }

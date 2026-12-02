@@ -284,7 +284,12 @@ func Restore(p paths.Paths, r io.Reader, passphrase func() (string, error), opts
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(stage)
+	keep := false
+	defer func() {
+		if !keep {
+			os.RemoveAll(stage)
+		}
+	}()
 	if err := paths.MkdirAll(p.State); err != nil {
 		return nil, err
 	}
@@ -346,7 +351,7 @@ func Restore(p paths.Paths, r io.Reader, passphrase func() (string, error), opts
 		return nil, err
 	}
 
-	if err := swap(p, staged.Data, filepath.Join(stage, "old"), &cfg); err != nil {
+	if keep, err = swap(p, staged.Data, filepath.Join(stage, "old"), &cfg); err != nil {
 		return nil, err
 	}
 	res := &Restored{
@@ -363,42 +368,66 @@ func Restore(p paths.Paths, r io.Reader, passphrase func() (string, error), opts
 }
 
 // swap replaces p's data directory with staged and writes cfg. The old
-// config.json is removed first, so a vault that is mid swap has none and
+// config.json is moved aside first, so a vault that is mid swap has none and
 // never opens with mismatched keys; on failure the old directory and config
-// come back.
-func swap(p paths.Paths, staged, old string, cfg *config.Config) error {
-	oldConfig, err := os.ReadFile(p.ConfigFile())
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
+// come back. When they cannot, keep is set: the directory old is in holds
+// the only copy of something, and the error says where everything is.
+func swap(p paths.Paths, staged, old string, cfg *config.Config) (keep bool, err error) {
 	if err := paths.MkdirAll(p.Config); err != nil {
-		return err
+		return false, err
 	}
-	if err := os.Remove(p.ConfigFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	moved := false
-	rollback := func(err error) error {
-		if moved {
-			_ = os.Rename(p.Data, staged)
-			_ = os.Rename(old, p.Data)
+	aside := p.ConfigFile() + ".replaced"
+	hadConfig, hadData, placed := true, true, false
+	rollback := func(err error) (bool, error) {
+		var errs []error
+		// Whatever sits where the old directory belongs goes first: the
+		// restored one, or one that another broker made meanwhile.
+		if placed {
+			errs = append(errs, os.Rename(p.Data, staged))
+		} else if hadData {
+			rerr := os.Rename(p.Data, filepath.Join(filepath.Dir(old), "stray"))
+			if rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+				errs = append(errs, rerr)
+			}
 		}
-		if oldConfig != nil {
-			_ = paths.WriteFile(p.ConfigFile(), oldConfig)
+		if hadData {
+			if rerr := os.Rename(old, p.Data); rerr != nil {
+				errs = append(errs, rerr)
+			}
 		}
-		return err
+		if hadConfig {
+			if rerr := os.Rename(aside, p.ConfigFile()); rerr != nil {
+				errs = append(errs, rerr)
+			}
+		}
+		if rerr := errors.Join(errs...); rerr != nil {
+			return true, fmt.Errorf("%w; putting the old vault back failed too (%v): look for its data in %s and its config in %s",
+				err, rerr, old, aside)
+		}
+		return false, err
 	}
-	if err := os.Rename(p.Data, old); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := os.Rename(p.ConfigFile(), aside); errors.Is(err, os.ErrNotExist) {
+		hadConfig = false
+	} else if err != nil {
+		return false, err
+	}
+	if err := os.Rename(p.Data, old); errors.Is(err, os.ErrNotExist) {
+		hadData = false
+	} else if err != nil {
+		hadData = false
 		return rollback(err)
 	}
-	moved = true
 	if err := os.Rename(staged, p.Data); err != nil {
 		return rollback(err)
 	}
+	placed = true
 	if err := cfg.Save(p.ConfigFile()); err != nil {
 		return rollback(err)
 	}
-	return nil
+	if hadConfig {
+		_ = os.Remove(aside)
+	}
+	return false, nil
 }
 
 // unpacked is a backup read into a staging directory. The private tier
