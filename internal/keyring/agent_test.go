@@ -83,6 +83,29 @@ func TestAgentExpiry(t *testing.T) {
 	}
 }
 
+// A grant whose time passed while the machine slept is gone, though its
+// timer has not fired.
+func TestAgentExpiryIgnoresTimers(t *testing.T) {
+	s := &store{grants: map[string]*held{}}
+	s.handle(agentRequest{Op: "add", Name: "API_TOKEN", Value: []byte("v"), TTL: 3600})
+	h := s.grants["API_TOKEN"]
+	if h.expires != h.expires.Round(0) {
+		t.Fatal("the expiry carries a monotonic reading, which stops during sleep")
+	}
+	h.expires = time.Now().Round(0).Add(-time.Second)
+	if res := s.handle(agentRequest{Op: "list"}); len(res.Grants) != 0 {
+		t.Fatalf("list = %+v", res.Grants)
+	}
+	s.handle(agentRequest{Op: "add", Name: "API_TOKEN", Value: []byte("v"), TTL: 3600})
+	s.grants["API_TOKEN"].expires = time.Now().Round(0).Add(-time.Second)
+	if res := s.handle(agentRequest{Op: "read", Name: "API_TOKEN"}); res.Error != notGranted || len(s.grants) != 0 {
+		t.Fatalf("read = %+v, %d grants held", res, len(s.grants))
+	}
+	if res := s.handle(agentRequest{Op: "add", Name: "X", Value: []byte("v"), TTL: 1 << 62}); res.Error == "" {
+		t.Fatal("took a duration that overflows")
+	}
+}
+
 func TestAgentExitsWhenIdle(t *testing.T) {
 	c, done := agent(t, 400*time.Millisecond)
 	if _, err := c.Add("API_TOKEN", []byte("v"), "", time.Second); err != nil {

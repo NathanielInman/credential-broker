@@ -22,11 +22,15 @@ const (
 
 // Key permission bits (linux/keyctl.h; x/sys/unix does not export them).
 const (
-	posAll     = 0x3f000000
+	// The possessor may view, read, search and link, but neither write
+	// nor set attributes: nobody can change a granted value or push back
+	// its timeout once Add has set it. Revoking unlinks the key, which
+	// takes write permission on the keyring alone.
+	posKey     = 0x1b000000
 	usrView    = 0x00010000
 	usrRead    = 0x00020000
 	usrSearch  = 0x00080000
-	permission = posAll | usrView | usrRead | usrSearch
+	permission = posKey | usrView | usrRead | usrSearch
 )
 
 // kernel is the calling uid's kernel user keyring, as one vault sees it.
@@ -81,6 +85,8 @@ func (k *kernel) Add(name string, value []byte, version string, ttl time.Duratio
 		return time.Time{}, fmt.Errorf("grant %s: %w", name, err)
 	}
 	if err := k.add(expiryType, k.expiry+name, []byte(stamp), secs); err != nil {
+		// A secret without its version and expiry is no grant.
+		_, _ = k.Revoke(name)
 		return time.Time{}, fmt.Errorf("grant %s: %w", name, err)
 	}
 	return expires, nil
@@ -141,6 +147,11 @@ func (k *kernel) Lookup(name string) (Grant, error) {
 				g.Version = f[1]
 			}
 		}
+	}
+	// The kernel drops a grant by itself; this holds even if something
+	// kept the key past its time.
+	if !g.Expires.IsZero() && !time.Now().Before(g.Expires) {
+		return Grant{}, ErrExpired
 	}
 	return g, nil
 }

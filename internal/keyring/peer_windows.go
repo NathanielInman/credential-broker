@@ -59,6 +59,11 @@ func peerIsUs(conn net.Conn) error {
 	return nil
 }
 
+// serverIsUs takes the agent at its word: the agent locks its process
+// against even being queried for its token (see cmd's harden), and the
+// socket sits in the user's own profile, whose ACL keeps others out.
+func serverIsUs(net.Conn) error { return nil }
+
 // refused reports a socket file with nobody listening.
 func refused(err error) bool { return errors.Is(err, windows.WSAECONNREFUSED) }
 

@@ -20,4 +20,5 @@ func (*Keyring) Add(string, []byte, string, time.Duration) (time.Time, error) {
 func (*Keyring) Read(string) ([]byte, error)  { return nil, errUnsupported }
 func (*Keyring) Lookup(string) (Grant, error) { return Grant{}, errUnsupported }
 func (*Keyring) List() ([]Grant, error)       { return nil, errUnsupported }
+func (*Keyring) Held() ([]Grant, error)       { return nil, errUnsupported }
 func (*Keyring) Revoke(string) (bool, error)  { return false, errUnsupported }

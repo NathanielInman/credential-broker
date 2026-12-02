@@ -13,7 +13,8 @@
 // The user keyring is per uid (and per user namespace), not per login
 // session, so a grant made in the human's terminal is visible to agents
 // running in other sessions. Keys also carry user view/read/search
-// permission, so a process that does not possess them can still read them.
+// permission, so a process that does not possess them can still read them;
+// nobody may write them or change their timeout.
 package keyring
 
 import (

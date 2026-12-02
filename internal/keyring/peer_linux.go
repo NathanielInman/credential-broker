@@ -21,6 +21,9 @@ func peerIsUs(conn net.Conn) error {
 	return nil
 }
 
+// serverIsUs checks the agent at the other end of conn runs as this user.
+func serverIsUs(conn net.Conn) error { return peerIsUs(conn) }
+
 // refused reports a socket file with nobody listening.
 func refused(err error) bool { return errors.Is(err, syscall.ECONNREFUSED) }
 

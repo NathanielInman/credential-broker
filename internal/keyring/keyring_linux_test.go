@@ -239,6 +239,33 @@ func TestPermissions(t *testing.T) {
 	}
 }
 
+// Nobody may push back a grant's timeout, even possessing the key.
+func TestTimeoutIsFixed(t *testing.T) {
+	k := testKeyring(t)
+	if _, err := k.Add("FIXED", []byte("value"), "v", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	for _, typDesc := range [][2]string{{secretType, k.secret + "FIXED"}, {expiryType, k.expiry + "FIXED"}} {
+		id, err := unix.KeyctlSearch(k.ring, typDesc[0], typDesc[1], 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := unix.KeyctlInt(unix.KEYCTL_SET_TIMEOUT, id, 0, 0, 0); !errors.Is(err, unix.EACCES) {
+			t.Errorf("clearing %s's timeout: %v, want EACCES", typDesc[1], err)
+		}
+	}
+	// Broker itself still replaces and drops it.
+	if _, err := k.Add("FIXED", []byte("again"), "v2", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := k.Read("FIXED"); err != nil || string(v) != "again" {
+		t.Fatalf("Read = %q, %v", v, err)
+	}
+	if live, err := k.Revoke("FIXED"); err != nil || !live {
+		t.Fatalf("Revoke = %v, %v", live, err)
+	}
+}
+
 // TestCrossProcess is the property agents depend on: a grant made in one
 // process (the human's terminal) is readable from another process of the
 // same uid with a different session keyring (the agent), and the other way

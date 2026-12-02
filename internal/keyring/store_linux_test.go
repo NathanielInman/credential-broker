@@ -2,7 +2,10 @@ package keyring
 
 import (
 	"errors"
+	"net"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -76,6 +79,78 @@ func TestStoreFallsBackToAgent(t *testing.T) {
 	}
 	if _, err := k.Read("FROM_HOST"); !errors.Is(err, ErrNotGranted) {
 		t.Fatalf("Read after revoke: %v", err)
+	}
+}
+
+// On the host the kernel keyring has every grant, and what a sandbox put
+// in the agent is never read, only revoked.
+func TestStoreHostIgnoresAgent(t *testing.T) {
+	k, _, c := testStore(t)
+	k.host = true
+	if _, err := c.Add("PLANTED", []byte("evil"), "v", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.Read("PLANTED"); !errors.Is(err, ErrNotGranted) {
+		t.Fatalf("Read: %v", err)
+	}
+	if _, err := k.Lookup("PLANTED"); !errors.Is(err, ErrNotGranted) {
+		t.Fatalf("Lookup: %v", err)
+	}
+	if gs, err := k.List(); err != nil || len(gs) != 0 {
+		t.Fatalf("List = %+v, %v", gs, err)
+	}
+	if gs, err := k.Held(); err != nil || len(gs) != 1 || gs[0].Name != "PLANTED" {
+		t.Fatalf("Held = %+v, %v", gs, err)
+	}
+	if live, err := k.Revoke("PLANTED"); err != nil || !live {
+		t.Fatalf("Revoke = %v, %v", live, err)
+	}
+}
+
+// An agent that does not answer keeps no kernel grant alive.
+func TestStoreRevokeWithDeadAgent(t *testing.T) {
+	kern := testKeyring(t)
+	sock := filepath.Join(t.TempDir(), "g.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			conn.Close()
+		}
+	}()
+	k := &Keyring{kernel: kern, agent: &Client{Socket: sock}}
+	if _, err := kern.Add("API_TOKEN", []byte("v"), "v1", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	gs, err := k.Held()
+	if err == nil || len(gs) != 1 {
+		t.Fatalf("Held = %+v, %v; want the kernel's grant and an error", gs, err)
+	}
+	if live, err := k.Revoke("API_TOKEN"); err == nil || !live {
+		t.Fatalf("Revoke = %v, %v; want live and an error", live, err)
+	}
+	if _, err := kern.Read("API_TOKEN"); !errors.Is(err, ErrNotGranted) {
+		t.Fatalf("kernel kept the grant: %v", err)
+	}
+}
+
+func TestServiceArgs(t *testing.T) {
+	for _, k := range serviceEnv {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
+	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+	t.Setenv("GITHUB_TOKEN", "secret")
+	got := strings.Join(serviceArgs([]string{"/usr/bin/broker", "grantd"}), " ")
+	if want := "--user --quiet --collect --setenv=XDG_RUNTIME_DIR=/run/user/1000 -- /usr/bin/broker grantd"; got != want {
+		t.Fatalf("got %s\nwant %s", got, want)
 	}
 }
 

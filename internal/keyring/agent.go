@@ -25,6 +25,10 @@ import (
 	"time"
 )
 
+// maxTTL is the longest grant the agent takes, in seconds (ten years):
+// far past any --force, and well short of overflowing a Duration.
+const maxTTL = 10 * 365 * 24 * 3600
+
 // maxRequest bounds one request; a value is at most vault.MaxValue.
 const maxRequest = 1 << 20
 
@@ -78,19 +82,33 @@ func (s *store) drop(name string, h *held) {
 	delete(s.grants, name)
 }
 
+func (h *held) expired() bool { return !time.Now().Before(h.expires) }
+
+// sweep drops every grant that has run out. Timers pause while the machine
+// sleeps, so one can be late.
+func (s *store) sweep() {
+	for name, h := range s.grants {
+		if h.expired() {
+			s.drop(name, h)
+		}
+	}
+}
+
 func (s *store) handle(req agentRequest) agentResponse {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.last = time.Now()
 	switch req.Op {
 	case "add":
-		if req.TTL < 1 {
-			return agentResponse{Error: "grant duration is not positive"}
+		if req.TTL < 1 || req.TTL > maxTTL {
+			return agentResponse{Error: "grant duration is out of range"}
 		}
 		if h, ok := s.grants[req.Name]; ok {
 			s.drop(req.Name, h)
 		}
-		expires := time.Now().Add(time.Duration(req.TTL) * time.Second)
+		// Wall clock only: the monotonic reading stops while the machine
+		// sleeps, and a grant runs out on time whether it slept or not.
+		expires := time.Now().Round(0).Add(time.Duration(req.TTL) * time.Second)
 		h := &held{value: bytes.Clone(req.Value), version: req.Version, expires: expires}
 		h.timer = time.AfterFunc(time.Until(expires), func() {
 			s.mu.Lock()
@@ -103,22 +121,29 @@ func (s *store) handle(req agentRequest) agentResponse {
 		return agentResponse{Expires: expires.Unix()}
 	case "read", "lookup":
 		h, ok := s.grants[req.Name]
-		if !ok || !time.Now().Before(h.expires) {
+		if ok && h.expired() {
+			s.drop(req.Name, h)
+			ok = false
+		}
+		if !ok {
 			return agentResponse{Error: notGranted}
 		}
 		res := agentResponse{Expires: h.expires.Unix(), Version: h.version}
 		if req.Op == "read" {
-			res.Value = h.value
+			// A copy: the grant may expire and be zeroed while this is sent.
+			res.Value = bytes.Clone(h.value)
 		}
 		return res
 	case "list":
 		var res agentResponse
+		s.sweep()
 		for name, h := range s.grants {
 			res.Grants = append(res.Grants, agentGrant{Name: name, Expires: h.expires.Unix(), Version: h.version})
 		}
 		sort.Slice(res.Grants, func(i, j int) bool { return res.Grants[i].Name < res.Grants[j].Name })
 		return res
 	case "revoke":
+		s.sweep()
 		h, ok := s.grants[req.Name]
 		if ok {
 			s.drop(req.Name, h)
@@ -133,6 +158,7 @@ func (s *store) handle(req agentRequest) agentResponse {
 func (s *store) idleFor() time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.sweep()
 	if len(s.grants) > 0 {
 		return 0
 	}
@@ -185,6 +211,7 @@ func serveConn(s *store, conn net.Conn) {
 	res := s.handle(req)
 	clear(req.Value) // add keeps its own copy
 	_ = json.NewEncoder(conn).Encode(res)
+	clear(res.Value)
 }
 
 // Client talks to the grant agent at Socket. Start, when set, launches the
@@ -233,7 +260,16 @@ func (c *Client) dial() (net.Conn, error) {
 	if err != nil && (errors.Is(err, os.ErrNotExist) || refused(err)) {
 		return nil, errNoAgent
 	}
-	return conn, err
+	if err != nil {
+		return nil, err
+	}
+	// Values go to the agent, so whoever listens must be this user: the
+	// socket may sit in a shared temp directory (paths.GrantSocket).
+	if err := serverIsUs(conn); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("grant agent at %s: %w", c.Socket, err)
+	}
+	return conn, nil
 }
 
 func (res agentResponse) err() error {
@@ -310,6 +346,9 @@ func (c *Client) List() ([]Grant, error) {
 	return out, nil
 }
 
+// Held is List: the agent is the only store there is.
+func (c *Client) Held() ([]Grant, error) { return c.List() }
+
 // Revoke drops name's grant and reports whether it was live.
 func (c *Client) Revoke(name string) (bool, error) {
 	res, err := c.do(agentRequest{Op: "revoke", Name: name}, false)
@@ -332,12 +371,18 @@ var AgentCommand = func() (*exec.Cmd, error) {
 	return exec.Command(exe, "grantd"), nil
 }
 
-// StartAgent launches the grant agent in a session of its own, detached
-// from the caller, which may exit right after.
+// StartAgent launches the grant agent detached from the caller, which may
+// exit right after: as a service of the user's service manager where there
+// is one, else in a session of its own. A session alone does not outlive a
+// caller that is itself a systemd unit, as the approver is, since systemd
+// kills whatever is left in a unit's control group when it ends.
 func StartAgent() error {
 	cmd, err := AgentCommand()
 	if err != nil {
 		return err
+	}
+	if startService(cmd) {
+		return nil
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
 	cmd.SysProcAttr = detached()

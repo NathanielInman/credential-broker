@@ -22,7 +22,15 @@ type Keyring struct {
 	// kernel is nil where keyctl is unavailable (seccomp).
 	kernel *kernel
 	agent  *Client
+	// host is set outside a sandbox, where every grant a human made is in
+	// the kernel keyring. Grants there are read from it alone: a sandbox
+	// can reach the agent's socket, and what it put there must never end
+	// up in the environment of something run on the host.
+	host bool
 }
+
+// agentReadable reports whether grants may be read from the agent.
+func (k *Keyring) agentReadable() bool { return k.kernel == nil || !k.host }
 
 // User returns the kernel user keyring together with this user's grant
 // agent. It fails only when neither can be used.
@@ -45,6 +53,7 @@ func User() (*Keyring, error) {
 		kern = nil
 	}
 	k.kernel = kern
+	k.host = !sandboxed()
 	return k, nil
 }
 
@@ -106,7 +115,7 @@ func (k *Keyring) Read(name string) ([]byte, error) {
 	var kerr error = ErrNotGranted
 	if k.kernel != nil {
 		v, err := k.kernel.Read(name)
-		if !noGrant(err) {
+		if !noGrant(err) || !k.agentReadable() {
 			return v, err
 		}
 		kerr = err
@@ -123,7 +132,7 @@ func (k *Keyring) Lookup(name string) (Grant, error) {
 	var kerr error = ErrNotGranted
 	if k.kernel != nil {
 		g, err := k.kernel.Lookup(name)
-		if !noGrant(err) {
+		if !noGrant(err) || !k.agentReadable() {
 			return g, err
 		}
 		kerr = err
@@ -135,26 +144,32 @@ func (k *Keyring) Lookup(name string) (Grant, error) {
 	return g, err
 }
 
-// List returns every live grant in either store, sorted by name, with the
-// kernel's expiry where both hold one.
-func (k *Keyring) List() ([]Grant, error) {
+// List returns every live grant this process can use, sorted by name, with
+// the kernel's expiry where both stores hold one.
+func (k *Keyring) List() ([]Grant, error) { return k.list(k.agentReadable()) }
+
+// Held returns every live grant in either store, usable here or not, for
+// revoking. A store that fails does not hide the other's grants: they come
+// back along with the error.
+func (k *Keyring) Held() ([]Grant, error) { return k.list(true) }
+
+func (k *Keyring) list(fromAgent bool) ([]Grant, error) {
+	var errs []error
 	byName := map[string]Grant{}
 	if k.kernel != nil {
 		gs, err := k.kernel.List()
-		if err != nil {
-			return nil, err
-		}
+		errs = append(errs, err)
 		for _, g := range gs {
 			byName[g.Name] = g
 		}
 	}
-	gs, err := k.agent.List()
-	if err != nil {
-		return nil, err
-	}
-	for _, g := range gs {
-		if _, ok := byName[g.Name]; !ok {
-			byName[g.Name] = g
+	if fromAgent {
+		gs, err := k.agent.List()
+		errs = append(errs, err)
+		for _, g := range gs {
+			if _, ok := byName[g.Name]; !ok {
+				byName[g.Name] = g
+			}
 		}
 	}
 	out := make([]Grant, 0, len(byName))
@@ -162,23 +177,20 @@ func (k *Keyring) List() ([]Grant, error) {
 		out = append(out, g)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out, nil
+	return out, errors.Join(errs...)
 }
 
-// Revoke drops name's grant from both stores and reports whether either
-// held a live one.
+// Revoke drops name's grant from both stores, even when one of them fails,
+// and reports whether either held a live one.
 func (k *Keyring) Revoke(name string) (bool, error) {
 	var live bool
+	var kerr error
 	if k.kernel != nil {
-		l, err := k.kernel.Revoke(name)
-		if err != nil {
-			return l, err
-		}
-		live = l
+		live, kerr = k.kernel.Revoke(name)
 	}
-	l, err := k.agent.Revoke(name)
-	if err != nil {
-		return live, fmt.Errorf("revoke %s: %w", name, err)
+	l, aerr := k.agent.Revoke(name)
+	if err := errors.Join(kerr, aerr); err != nil {
+		return live || l, fmt.Errorf("revoke %s: %w", name, err)
 	}
 	return live || l, nil
 }
