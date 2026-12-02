@@ -50,6 +50,9 @@ func newBarCmd() *cobra.Command {
 			var last []byte
 			var lastAt time.Time
 			wasLocked := false
+			// The last settings that could be read: a typo in board.toml
+			// must not turn revoking on lock off.
+			var lock *board.LockConfig
 			for {
 				line, cfg, err := barLine(p)
 				if err != nil {
@@ -65,10 +68,15 @@ func newBarCmd() *cobra.Command {
 				if once {
 					return nil
 				}
-				if cfg != nil && cfg.Lock.OnScreenLock == "revoke" {
-					locked := screenLocked(cfg.Lock.Lockers)
+				if cfg != nil {
+					lock = &cfg.Lock
+				}
+				if lock != nil && lock.OnScreenLock == "revoke" {
+					locked := screenLocked(lock.Lockers)
+					// A revoke that failed is tried again every second
+					// until the screen unlocks.
 					if locked && !wasLocked {
-						lockRevoke(p)
+						locked = lockRevoke(p) == nil
 					}
 					wasLocked = locked
 				}
@@ -212,12 +220,9 @@ func screenLocked(lockers []string) bool {
 }
 
 // lockRevoke drops every grant because the screen locked, and notes what
-// it dropped for the lamp.
-func lockRevoke(p paths.Paths) {
+// it dropped for the lamp, even when some would not go.
+func lockRevoke(p paths.Paths) error {
 	out, err := runSelf("revoke", "--all")
-	if err != nil {
-		return
-	}
 	var names []string
 	for _, l := range strings.Split(string(out), "\n") {
 		if n, ok := strings.CutPrefix(l, "revoked "); ok {
@@ -227,6 +232,7 @@ func lockRevoke(p paths.Paths) {
 	if len(names) > 0 {
 		_ = board.SaveLocked(p.BoardLocked(), board.Locked{At: time.Now().UTC(), Names: names})
 	}
+	return err
 }
 
 // runSelf runs this broker with args and returns its stdout, so what the

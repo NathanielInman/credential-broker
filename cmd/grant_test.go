@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/NathanielInman/credential-broker/internal/keyring"
 	"github.com/NathanielInman/credential-broker/internal/keyring/keyringtest"
+	"github.com/NathanielInman/credential-broker/internal/paths"
 )
 
 // envBroker makes the test binary run broker itself, as a separate process.
@@ -257,9 +259,9 @@ func TestSetAfterGrantAsksAgain(t *testing.T) {
 	}
 }
 
-// A grant made by a broker from before grants recorded the vault's
-// version cannot be checked, so it keeps working as it did.
-func TestGrantWithoutVersionStillWorks(t *testing.T) {
+// A grant without the vault's version was not made by broker's grant or
+// request, so it counts for nothing.
+func TestGrantWithoutVersionIsNone(t *testing.T) {
 	grantVault(t)
 	kr, err := userKeyring()
 	if err != nil {
@@ -268,11 +270,35 @@ func TestGrantWithoutVersionStillWorks(t *testing.T) {
 	if _, err := kr.Add("API_TOKEN", []byte("token-value"), "", time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if out, _, code := runStdin(t, "rotated-token", "set", "API_TOKEN", "--stdin"); code != 0 || out != "stored API_TOKEN in the private tier\n" {
-		t.Fatalf("set exit %d: %q", code, out)
+	if _, stderr, code := runStdin(t, "", "exec", "API_TOKEN", "--", "true"); code != 77 || errorCode(t, stderr) != "no_grant" {
+		t.Fatalf("exec exit %d: %s", code, stderr)
 	}
-	if out, _ := mustRun(t, "exec", "API_TOKEN", "--", "sh", "-c", `test "$API_TOKEN" = token-value && echo old`); out != "old\n" {
-		t.Fatalf("exec: %q", out)
+}
+
+// A grant of several secrets is all or nothing: one that does not decrypt
+// leaves none of them granted.
+func TestGrantAllOrNothing(t *testing.T) {
+	grantVault(t)
+	p, err := paths.Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(p.TierDir("private"), "DB_PASS.age"), []byte("not age"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr, code := runStdin(t, "", "grant", "API_TOKEN", "DB_PASS"); code == 0 || !strings.Contains(stderr, "DB_PASS") {
+		t.Fatalf("grant exit %d: %s", code, stderr)
+	}
+	if g := granted(t); len(g) != 0 {
+		t.Fatalf("granted %v after a failed grant", g)
+	}
+	// So is a request, which must not say it failed and grant anyway.
+	useWindow(t, "approve")
+	if _, stderr, code := runStdin(t, "", "request", "API_TOKEN", "DB_PASS"); code == 0 {
+		t.Fatalf("request succeeded: %s", stderr)
+	}
+	if g := granted(t); len(g) != 0 {
+		t.Fatalf("granted %v after a failed request", g)
 	}
 }
 

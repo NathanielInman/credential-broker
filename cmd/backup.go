@@ -232,7 +232,7 @@ func revokeReplaced(c *cobra.Command) {
 	kr, err := userKeyring()
 	if err == nil {
 		var grants []keyring.Grant
-		grants, err = kr.List()
+		grants, err = kr.Held()
 		for _, g := range grants {
 			if _, rerr := kr.Revoke(g.Name); rerr != nil {
 				err = rerr

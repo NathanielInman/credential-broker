@@ -77,13 +77,13 @@ func newGrantCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			for _, s := range secrets {
-				expires, err := grantSecret(kr, v, s.Name, id, ttl)
-				if err != nil {
-					return err
-				}
+			granted, err := grantSecrets(kr, v, e.Names, id, ttl)
+			if err != nil {
+				return err
+			}
+			for _, g := range granted {
 				fmt.Fprintf(c.OutOrStdout(), "granted %s for %s (until %s)\n",
-					s.Name, shortDuration(ttl), expires.Local().Format(time.DateTime))
+					g.Name, g.For, g.Expires.Local().Format(time.DateTime))
 			}
 			return nil
 		},
@@ -191,15 +191,15 @@ func newRevokeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// Revoking goes on past an error: one grant that will not go, or
+			// a store that does not answer, must not keep the others alive.
+			var errs []error
 			if all {
-				grants, err := kr.List()
-				if err != nil {
-					return err
-				}
+				grants, err := kr.Held()
+				errs = append(errs, err)
 				for _, g := range grants {
 					names = append(names, g.Name)
 				}
-				e.Names = names
 			}
 
 			// The log names what was revoked, with its tier when the vault
@@ -210,20 +210,19 @@ func newRevokeCmd() *cobra.Command {
 			out := c.OutOrStdout()
 			for _, name := range names {
 				live, err := kr.Revoke(name)
-				if err != nil {
-					return err
-				}
+				errs = append(errs, err)
 				if live {
 					e.Names = append(e.Names, name)
 					fmt.Fprintf(out, "revoked %s\n", name)
-				} else if !all {
+				} else if !all && err == nil {
 					fmt.Fprintf(out, "%s was not granted\n", name)
 				}
 			}
-			if all && len(names) == 0 {
+			err = errors.Join(errs...)
+			if all && len(names) == 0 && err == nil {
 				fmt.Fprintln(out, "no grants to revoke")
 			}
-			return nil
+			return err
 		},
 	}
 	c.Flags().BoolVar(&all, "all", false, "revoke every grant")
@@ -243,8 +242,8 @@ type grantState struct {
 }
 
 // lookupGrant reports the state of name's grant in kr. Expired and missing
-// grants both read as not granted. A grant from before grants carried the
-// vault's Version cannot be checked, and counts as live.
+// grants both read as not granted, and so does one without the vault's
+// Version: every grant broker makes carries it.
 func lookupGrant(kr *keyring.Keyring, v *vault.Vault, name string) (grantState, error) {
 	g, err := kr.Lookup(name)
 	if errors.Is(err, keyring.ErrNotGranted) || errors.Is(err, keyring.ErrExpired) {
@@ -254,38 +253,62 @@ func lookupGrant(kr *keyring.Keyring, v *vault.Vault, name string) (grantState, 
 		return grantState{}, err
 	}
 	var st grantState
+	if g.Version == "" {
+		return st, nil
+	}
 	if !g.Expires.IsZero() {
 		exp := g.Expires.UTC()
 		st.Expires = &exp
 	}
-	if g.Version != "" {
-		now, err := v.Version(name)
-		if err != nil {
-			return grantState{}, err
-		}
-		if now != g.Version {
-			st.Changed = true
-			return st, nil
-		}
+	now, err := v.Version(name)
+	if err != nil {
+		return grantState{}, err
+	}
+	if now != g.Version {
+		st.Changed = true
+		return st, nil
 	}
 	st.Live = true
 	return st, nil
 }
 
-// grantSecret decrypts name with the unlocked private identity and grants
-// it for ttl, along with the vault's Version of it, so exec can tell when
-// the vault changes under the grant.
-func grantSecret(kr *keyring.Keyring, v *vault.Vault, name string, id age.Identity, ttl time.Duration) (time.Time, error) {
-	// Version before Decrypt: a change in between then reads as a changed
-	// grant, never as a current one (see vault.Version).
-	version, err := v.Version(name)
-	if err != nil {
-		return time.Time{}, err
+// grantSecrets decrypts names with the unlocked private identity and grants
+// each for ttl, along with the vault's Version of it, so exec can tell when
+// the vault changes under the grant. It grants all of them or none: they
+// are all decrypted before the first grant, and a grant that fails takes
+// back the ones before it.
+func grantSecrets(kr *keyring.Keyring, v *vault.Vault, names []string, id age.Identity, ttl time.Duration) (out []grantedSecret, err error) {
+	type opened struct {
+		version string
+		value   []byte
 	}
-	value, err := v.Decrypt(name, id)
-	if err != nil {
-		return time.Time{}, err
+	held := make([]opened, len(names))
+	defer func() {
+		for _, o := range held {
+			clear(o.value)
+		}
+	}()
+	for i, name := range names {
+		// Version before Decrypt: a change in between then reads as a
+		// changed grant, never as a current one (see vault.Version).
+		if held[i].version, err = v.Version(name); err != nil {
+			return nil, err
+		}
+		if held[i].value, err = v.Decrypt(name, id); err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
 	}
-	defer clear(value)
-	return kr.Add(name, value, version, ttl)
+	for i, name := range names {
+		expires, err := kr.Add(name, held[i].value, held[i].version, ttl)
+		if err != nil {
+			for _, done := range names[:i] {
+				if _, rerr := kr.Revoke(done); rerr != nil {
+					err = errors.Join(err, rerr)
+				}
+			}
+			return nil, err
+		}
+		out = append(out, grantedSecret{Name: name, For: shortDuration(ttl), Expires: expires.UTC()})
+	}
+	return out, nil
 }

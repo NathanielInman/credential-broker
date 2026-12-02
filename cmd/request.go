@@ -522,13 +522,9 @@ func approve(req *requestFile, e *audit.Entry, stderr io.Writer) (requestResult,
 		sess.Finish("Could not grant: "+err.Error(), true)
 		return res, err
 	}
-	for _, s := range secrets {
-		expires, err := grantSecret(kr, v, s.Name, id, ttl)
-		if err != nil {
-			sess.Finish("Could not grant: "+err.Error(), true)
-			return res, err
-		}
-		res.Granted = append(res.Granted, grantedSecret{Name: s.Name, For: shortDuration(ttl), Expires: expires.UTC()})
+	if res.Granted, err = grantSecrets(kr, v, e.Names, id, ttl); err != nil {
+		sess.Finish("Could not grant: "+err.Error(), true)
+		return res, err
 	}
 	sess.Finish("Granted for "+shortDuration(ttl), false)
 	e.Via = via
