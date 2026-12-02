@@ -44,6 +44,9 @@
   .grid { display: grid; grid-template-columns: 92px 1fr; gap: 6px 10px; }
   .grid .k { color: var(--faint); }
   .grid .v { overflow-wrap: anywhere; }
+  /* A long command or reason scrolls in its own box, so it never pushes
+     what follows it, Deny included, out of the window. */
+  .long { white-space: pre-wrap; max-height: 11em; overflow-y: auto; }
   select { -webkit-appearance: none; appearance: none; font: inherit; color: var(--fg);
     background: var(--panel) no-repeat right 8px center / 10px 6px;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239a9ca8' stroke-width='1.5'/%3E%3C/svg%3E");
@@ -78,7 +81,8 @@
   button:disabled { opacity: .5; cursor: default; }
   .status { color: var(--muted); font-size: 12px; margin-top: 8px; min-height: 1em; }
   .status.err { color: var(--warn-fg); }
-  footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  footer { display: flex; justify-content: flex-end; gap: 8px; margin: 10px -22px -18px; padding: 6px 22px 18px;
+    position: sticky; bottom: 0; background: var(--bg); }
   .result { display: flex; gap: 10px; align-items: center; font-size: 14px; font-weight: 600; }
   .result .mark { width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
     color: #fff; font-size: 13px; background: var(--ok); flex: none; }
@@ -128,6 +132,13 @@ function human(secs) {
 // quote shows argv the way a shell would take it back.
 function quote(argv) {
   return argv.map((a) => /^[\w@%+=:,./-]+$/.test(a) ? a : "'" + a.split("'").join("'\\''") + "'").join(" ");
+}
+
+// longNote says how much there is of text that may need scrolling.
+function longNote(text) {
+  const lines = text.split("\n").length;
+  if (text.length < 400 && lines < 8) return null;
+  return el("div", { class: "sub" }, text.length + " characters" + (lines > 1 ? " on " + lines + " lines" : "") + ", scroll for all of it");
 }
 
 // What a touch means for each age plugin that needs one.
@@ -297,7 +308,8 @@ function render() {
     el("div", { class: "k" }, "Asked by"), el("div", { class: "v mono", title: full.join(" < ") }, chain.join(" < ") || "unknown"),
     r.cwd ? el("div", { class: "k" }, "Directory") : null, r.cwd ? el("div", { class: "v mono" }, tilde(r.cwd)) : null,
     r.command && r.command.length ? el("div", { class: "k" }, "Will run") : null,
-    r.command && r.command.length ? el("div", { class: "v mono" }, quote(r.command)) : null);
+    r.command && r.command.length ? el("div", {},
+      el("div", { class: "v mono long" }, quote(r.command)), longNote(quote(r.command))) : null);
 
   const view = el("div", {},
     el("header", {}, el("div", { class: "icon" }, keySVG()),
@@ -311,7 +323,7 @@ function render() {
     changedNote(r.secrets),
     extendNote(r.secrets),
     el("div", { class: "label" }, "Request"), grid,
-    r.reason ? el("div", { class: "claim" }, el("div", { class: "who" }, "The agent says (unverified)"), r.reason) : null,
+    r.reason ? el("div", { class: "claim" }, el("div", { class: "who" }, "The agent says (unverified)"), el("div", { class: "long" }, r.reason), longNote(r.reason)) : null,
     el("div", { class: "note" }, "While granted, any agent on this machine can use " + (n === 1 ? "it" : "them") + ", not just this one."),
     r.zone === "plain" ? el("div", { class: "warn" }, "This vault is in the plain zone: its key sits unprotected on disk.") : null,
     action(),
