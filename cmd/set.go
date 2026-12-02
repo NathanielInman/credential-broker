@@ -93,9 +93,31 @@ func readValue(c *cobra.Command, name string, fromStdin bool) ([]byte, error) {
 		return nil, err
 	}
 	fmt.Fprintf(c.ErrOrStderr(), "value for %s: ", name)
-	value, err := term.ReadPassword(int(in.(*os.File).Fd()))
+	fd := int(in.(*os.File).Fd())
+	value, err := term.ReadPassword(fd)
 	fmt.Fprintln(c.ErrOrStderr())
-	return value, err
+	if err != nil {
+		return nil, err
+	}
+	if err := checkTyped(name, value, pendingInput(fd), maxTyped); err != nil {
+		clear(value)
+		return nil, err
+	}
+	return value, nil
+}
+
+// checkTyped refuses a value typed at the prompt that the terminal cannot
+// have passed on whole: one with more lines after it, or one as long as a
+// line can be (max, where there is such a limit), which was likely cut.
+func checkTyped(name string, value []byte, more bool, max int) error {
+	stdin := "; nothing was stored. Pass it on stdin: broker set " + name + " --stdin < FILE"
+	switch {
+	case more || bytes.HasPrefix(value, []byte("-----BEGIN ")):
+		return agenterr.New(agenterr.Usage, "the value has more than one line, and the prompt reads only the first%s", stdin)
+	case max > 0 && len(value) >= max:
+		return agenterr.New(agenterr.Usage, "the value is too long for a terminal, which cuts a line off at %d bytes%s", max, stdin)
+	}
+	return nil
 }
 
 func newRmCmd() *cobra.Command {
