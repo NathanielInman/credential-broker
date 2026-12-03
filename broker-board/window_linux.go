@@ -1,6 +1,7 @@
 package main
 
 // /* gtk4-layer-shell must come before libwayland-client when linking. */
+// #cgo LDFLAGS: -lm
 // #cgo pkg-config: gtk4-layer-shell-0 gtk4 webkitgtk-6.0
 // #include <stdlib.h>
 // #include "window.h"
@@ -10,6 +11,8 @@ import (
 	"os"
 	"syscall"
 	"unsafe"
+
+	"github.com/NathanielInman/credential-broker/broker-board/outside"
 )
 
 func platformInit() {
@@ -47,6 +50,21 @@ func newWindow(html string) {
 func runWindow()  { C.window_run() }
 func quitWindow() { C.window_quit() }
 func hideWindow() { C.window_hide() }
+
+// layerWindow is the window as the outside package sees it.
+type layerWindow struct{}
+
+func (layerWindow) SetInput(in outside.Input, rects []outside.Rect) {
+	var flat []C.double
+	for _, r := range rects {
+		flat = append(flat, C.double(r.X), C.double(r.Y), C.double(r.W), C.double(r.H))
+	}
+	C.window_input(C.int(in), unsafe.SliceData(flat), C.int(len(rects)))
+}
+
+func (layerWindow) SetKeyboard(k outside.Keyboard) { C.window_keyboard(C.int(k)) }
+
+func (layerWindow) HasTouch() bool { return C.window_has_touch() != 0 }
 
 func showWindow(monitor string) {
 	s := C.CString(monitor)

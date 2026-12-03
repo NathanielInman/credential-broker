@@ -152,7 +152,9 @@
 </head>
 <body>
 <div id="backdrop"></div>
-<section id="panel" role="dialog" aria-label="Signal Box">
+<!-- data-takes-clicks: the window takes the pointer here and nowhere else.
+     Anything that reaches past the panel needs it too. -->
+<section id="panel" role="dialog" aria-label="Signal Box" data-takes-clicks>
   <header class="stag" style="--i:0">
     <div class="ttl"><div class="name"><i></i>SIGNAL BOX</div><div class="meta" id="meta"></div></div>
     <span class="chip quiet" id="chip">nothing live</span>
@@ -196,6 +198,10 @@
   }
 
   let snap = null, skew = 0, anchor = null, tab = "live", open = false, sel = 0, filterText = "";
+  // opening is the number broker gave the last show. run counts shows and
+  // hides, so that a step of one that another has overtaken is dropped.
+  // ending is the close whose animation is running.
+  let opening = 0, run = 0, ending = null;
   let actionSeq = 0;
   const pending = {};
   const now = () => Date.now() - skew;
@@ -267,9 +273,28 @@
     p.style.left = x + "px"; p.style.top = y + "px";
     post({ type: "log", place: { sw, sh, x: Math.round(x), y: Math.round(y), edge: a && a.edge } });
     p.style.transformOrigin = ox + "px " + oy + "px";
+    report();
+  }
+  // report says what of the window takes clicks. The layout box is where an
+  // animating panel ends up; the box on screen adds the user's stylesheet.
+  function report() {
+    const rects = Array.from(document.querySelectorAll("[data-takes-clicks]"), (el) => {
+      const r = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+      const b = el.getBoundingClientRect();
+      if (!open || !b.width || !b.height) return r;
+      const x = Math.min(r.x, b.left), y = Math.min(r.y, b.top);
+      return { x, y, w: Math.max(r.x + r.w, b.right) - x, h: Math.max(r.y + r.h, b.bottom) - y };
+    }).filter((r) => r.w > 0 && r.h > 0);
+    post({ type: "placed", opening, rects });
   }
 
-  function show(a, wantTab) {
+  function show(a, wantTab, id) {
+    opening = id || 0;
+    // Closing to make a request: the request window is next, and the panel
+    // must not be over it.
+    if (ending && ending.then) { ending.fin(); return; }
+    ending = null;
+    const mine = ++run;
     anchor = a || anchor;
     if (wantTab && TABS.includes(wantTab)) tab = wantTab;
     else if (snap && (snap.asks.length || (snap.lamp.level === "missed"))) tab = "asks";
@@ -281,7 +306,7 @@
     // its size before placing the panel against the bar.
     let tries = 0, started = false;
     const go = () => {
-      if (started) return;
+      if (started || mine !== run) return;
       if ((window.innerWidth < 320 || window.innerHeight < 240) && tries++ < 30) { setTimeout(go, 16); return; }
       started = true;
       place();
@@ -297,15 +322,31 @@
     setTimeout(go, 60);
   }
   window.addEventListener("resize", () => { if (open) place(); });
+  $("panel").addEventListener("transitionend", (e) => {
+    if (e.target !== e.currentTarget) return;
+    if (open) report();
+    else if (ending) ending.fin();
+  });
   function hide(then, why) {
-    if (!open) { post({ type: "hidden", why: why || "" }); if (then) then(); return; }
+    if (ending) return;
+    const mine = ++run;
+    const hidden = () => { post({ type: "hidden", opening, why: why || "" }); if (then) then(); };
+    if (!open) { hidden(); return; }
+    // The window lets go of the pointer and the keyboard first.
+    post({ type: "closing", opening, why: why || "" });
     open = false;
+    if (document.activeElement) document.activeElement.blur();
     const p = $("panel");
     p.classList.add("closing");
     p.classList.remove("open", "play");
-    let done = false;
-    const fin = () => { if (done) return; done = true; p.classList.remove("closing"); post({ type: "hidden", why: why || "" }); if (then) then(); };
-    p.addEventListener("transitionend", fin, { once: true });
+    const fin = () => {
+      if (mine !== run) return;
+      run++;
+      ending = null;
+      p.classList.remove("closing");
+      hidden();
+    };
+    ending = { then, fin };
     setTimeout(fin, 320);
   }
 
@@ -594,6 +635,7 @@
     main.classList.remove("from-right", "from-left");
     void main.offsetWidth;
     main.classList.add(dir);
+    report();
   }
   function renderBodyOnly() {
     const main = $("body");
@@ -620,7 +662,10 @@
 
   // ---------- keys
   document.addEventListener("keydown", (e) => {
-    if (!open || !snap) return;
+    // A closing panel may still have the keyboard (see DESIGN.md), and a
+    // key must not press the button it was closed with.
+    if (!open) { e.preventDefault(); return; }
+    if (!snap) return;
     const inFilter = e.target && e.target.id === "filter";
     if (e.key === "Escape") {
       if (inFilter && filterText) { filterText = ""; e.target.value = ""; renderBodyOnly(); return; }
@@ -678,7 +723,7 @@
         if (open) render(false);
         break;
       case "show":
-        show(m.anchor, m.tab);
+        show(m.anchor, m.tab, m.opening);
         break;
       case "hide":
         hide(null, "asked");
@@ -692,7 +737,9 @@
         break;
     }
   }
-  window.board = { receive };
+  // A press outside closed opening id, and the window has let go already.
+  function close(id) { if (id === opening) hide(null, "click outside"); }
+  window.board = { receive, close };
   post({ type: "ready" });
 })();
 </script>

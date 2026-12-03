@@ -53,6 +53,50 @@ type boardServer struct {
 	anchor   *board.Anchor
 	hiddenAt time.Time
 	lastSent []byte
+	// opening counts shows; the window sends back the one it speaks of.
+	opening int64
+	// barPress is when a press on the bar closed the panel, and toldAt when
+	// another drawer last told it to hide.
+	barPress, toldAt time.Time
+}
+
+// sameClick is how soon after a press on the bar a toggle is that same press.
+const sameClick = 600 * time.Millisecond
+
+// swallowToggle says whether a toggle of the closed panel is the second half
+// of a click on the bar that has already closed it: the press closed the
+// panel, and the bar then runs its command for the same click. A press that
+// opened another drawer was not for this one. Each press counts once.
+func (s *boardServer) swallowToggle() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	at := s.barPress
+	s.barPress = time.Time{}
+	return !at.IsZero() && time.Since(at) < sameClick && s.toldAt.Before(at)
+}
+
+// closing notes that the panel began to close by itself, ahead of its
+// animation.
+func (s *boardServer) closing(m boardAction) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// The panel was shown again, or a toggle closed it first.
+	if m.Opening != s.opening || !s.visible {
+		return
+	}
+	s.visible, s.hiddenAt = false, time.Now()
+	s.barPress = time.Time{}
+	if m.Bar {
+		s.barPress = s.hiddenAt
+	}
+}
+
+// told hides the panel because another app's drawer opened.
+func (s *boardServer) told() {
+	s.mu.Lock()
+	s.toldAt = time.Now()
+	s.mu.Unlock()
+	s.hide()
 }
 
 func (s *boardServer) serve() error {
@@ -71,7 +115,7 @@ func (s *boardServer) serve() error {
 	defer ln.Close()
 	_ = os.Chmod(sock, paths.FileMode)
 	// Another app's drawer opening closes this panel.
-	if stop, err := listenDrawers(drawersDir(), drawerName, s.hide); err != nil {
+	if stop, err := listenDrawers(drawersDir(), drawerName, s.told); err != nil {
 		fmt.Fprintf(s.stderr, "board: %v\n", err)
 	} else {
 		defer stop()
@@ -116,6 +160,8 @@ func (s *boardServer) handle(conn net.Conn) {
 			s.mu.Unlock()
 			if vis {
 				s.hide()
+			} else if s.swallowToggle() {
+				// The press that closed it was this click's.
 			} else if err := s.show(req.Anchor, req.Tab); err != nil {
 				reply = map[string]any{"ok": false, "error": err.Error()}
 			}
@@ -208,7 +254,7 @@ func (s *boardServer) ensureWindow() error {
 		s.mu.Unlock()
 		return errors.New("the Signal Box window did not load")
 	}
-	s.send(map[string]any{"type": "init", "theme": board.LoadTheme(cfg, home, s.p.BoardCSS())})
+	s.send(map[string]any{"type": "init", "theme": board.LoadTheme(cfg, home, s.p.BoardCSS()), "bar": cfg.Board.Namespace})
 	return nil
 }
 
@@ -228,8 +274,12 @@ func (s *boardServer) readWindow(cmd *exec.Cmd, out io.Reader, ready chan struct
 		case "hidden":
 			fmt.Fprintf(s.stderr, "board: %s\n", sc.Bytes())
 			s.mu.Lock()
-			s.visible, s.hiddenAt = false, time.Now()
+			if m.Opening == s.opening {
+				s.visible, s.hiddenAt = false, time.Now()
+			}
 			s.mu.Unlock()
+		case "closing":
+			s.closing(m)
 		case "action":
 			go s.act(m)
 		case "log":
@@ -275,12 +325,15 @@ func (s *boardServer) show(a *board.Anchor, tab string) error {
 	anchor := s.anchor
 	s.visible = true
 	s.lastSent = nil
+	s.barPress = time.Time{}
+	s.opening++
+	opening := s.opening
 	s.mu.Unlock()
 	s.push()
 	if b, err := json.Marshal(anchor); err == nil {
 		fmt.Fprintf(s.stderr, "board: show anchor %s\n", b)
 	}
-	s.send(map[string]any{"type": "show", "anchor": anchor, "tab": tab})
+	s.send(map[string]any{"type": "show", "anchor": anchor, "tab": tab, "opening": opening})
 	// One drawer open at a time across the waybar apps: the others close.
 	dir := drawersDir()
 	go tellDrawers(dir, drawerName, markDrawer(dir, drawerName))
@@ -368,6 +421,10 @@ type boardAction struct {
 	For    int64    `json:"for"`
 	Reason string   `json:"reason"`
 	Keys   []string `json:"keys"`
+	// Opening and Bar come with closing and hidden: which show the panel
+	// speaks of, and whether a press on the bar closed it.
+	Opening int64 `json:"opening"`
+	Bar     bool  `json:"bar"`
 }
 
 // act carries out one thing the human did in the panel. Taking access

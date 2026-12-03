@@ -487,7 +487,7 @@ The lamp is one glyph. Gray means nothing is granted. A pie that drains means so
 | `missed` | A request timed out and you haven't granted or dismissed it. |
 | `locked` | The screen lock revoked everything (with `lock.on_screen_lock = "revoke"`). |
 
-Click it and the panel opens out of the icon, on whichever edge and monitor your bar is on. On Hyprland it asks the compositor where the click was. Elsewhere it opens centered. It has four tabs:
+Click it and the panel opens out of the icon, on whichever edge and monitor your bar is on. On Hyprland it asks the compositor where the click was. Elsewhere it opens centered. A click anywhere outside it closes it: on Hyprland 0.55 or newer that click, on any monitor, still lands where you aimed it, and your next key goes there. On other compositors it's spent on closing the panel. It has four tabs:
 
 | Tab | What it answers |
 |---|---|

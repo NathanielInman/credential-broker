@@ -5,6 +5,8 @@ package main
 import (
 	"fmt"
 	"os"
+
+	"github.com/NathanielInman/credential-broker/broker-board/outside"
 )
 
 // The panel is a Wayland layer-shell surface; macOS (a menu bar extra) and
@@ -22,3 +24,9 @@ func quitWindow()                    {}
 func hideWindow()                    {}
 func showWindow(string)              {}
 func evalPage(string)                {}
+
+type layerWindow struct{}
+
+func (layerWindow) SetInput(outside.Input, []outside.Rect) {}
+func (layerWindow) SetKeyboard(outside.Keyboard)           {}
+func (layerWindow) HasTouch() bool                         { return false }

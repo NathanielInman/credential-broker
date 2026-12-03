@@ -218,3 +218,60 @@ func TestShowSurvivesLingerWhileLoading(t *testing.T) {
 		}
 	}
 }
+
+// A press on the bar icon closes the panel, and the bar then runs its toggle
+// for the same click, which must not open it again.
+func TestToggleAfterAPressOnTheBar(t *testing.T) {
+	newServer := func() *boardServer {
+		return &boardServer{stderr: io.Discard, visible: true, opening: 3}
+	}
+	closing := boardAction{Type: "closing", Opening: 3, Bar: true}
+
+	s := newServer()
+	s.closing(closing)
+	if s.visible || s.hiddenAt.IsZero() {
+		t.Fatal("still visible")
+	}
+	if !s.swallowToggle() {
+		t.Error("the toggle of the same click opens the panel again")
+	}
+	if s.swallowToggle() {
+		t.Error("a press counts twice")
+	}
+
+	s = newServer()
+	s.closing(closing)
+	s.barPress = time.Now().Add(-sameClick)
+	if s.swallowToggle() {
+		t.Error("a later click does nothing")
+	}
+
+	s = newServer()
+	s.closing(boardAction{Type: "closing", Opening: 3})
+	if s.swallowToggle() {
+		t.Error("a press on the desktop counts as the bar's")
+	}
+
+	s = newServer()
+	s.closing(closing)
+	s.toldAt = time.Now()
+	if s.swallowToggle() {
+		t.Error("a press that opened another drawer counts")
+	}
+
+	// The toggle came first and has closed the panel already.
+	s = newServer()
+	s.hide()
+	s.closing(closing)
+	if s.swallowToggle() {
+		t.Error("the next click does nothing")
+	}
+
+	// It was shown again before the window said so.
+	s = newServer()
+	s.opening = 4
+	s.closing(closing)
+	if !s.visible {
+		t.Error("an earlier opening's close hides this one")
+	}
+}

@@ -322,15 +322,50 @@ Pieces:
   not under the overlay.
 - `broker-board` speaks JSON lines like broker-dialog: messages in on stdin
   (`init` with the theme, `snapshot`, `show` with the anchor and tab, `hide`,
-  `result`), replies on stdout (`ready`, `hidden`, `action`). It is a
+  `result`), replies on stdout (`ready`, `closing`, `hidden`, `action`). It is a
   transparent layer-shell surface on the overlay layer, anchored to all four
   edges with exclusive zone 0, so it covers the monitor less the bar; it maps
-  on `show` on the monitor whose connector (DP-2) the anchor names,
-  with exclusive keyboard. The page places the panel against the bar's edge,
-  centered on the click and clamped to the screen,
-  scales it out of the click point, and on close sends `hidden` after the
-  animation, which unmaps the surface. A click outside the panel closes it.
+  on `show` on the monitor whose connector (DP-2) the anchor names. The page
+  places the panel against the bar's edge, centered on the click and clamped
+  to the screen, scales it out of the click point, and on close sends
+  `closing` before the animation and `hidden` after it, which unmaps the
+  surface. Each `show` has a number (`opening`) that both carry, so what an
+  earlier opening still has to say is ignored.
   Every string from an agent (reasons, directories) goes in as text nodes.
+
+A click outside the panel, on any monitor, closes it and lands where it was
+aimed, and the keyboard follows (`broker-board/outside`, the outside module
+of [bar-anchor](https://github.com/NathanielInman/bar-anchor) 0.3.2 in Go):
+
+- The surface takes the pointer on the panel only. The page reports the
+  rectangles of everything marked `data-takes-clicks` (`placed`: on layout,
+  resize, tab change and the end of the open animation); anything it ever
+  shows past the panel's edge needs the mark too. The toast takes no clicks.
+- While the panel is open, the mouse buttons (272, 273, 274) are bound in
+  Hyprland, over its Lua `eval` IPC, to a non-consuming event with the
+  cursor's position, which comes back on the event socket. A press off the
+  panel closes it. Each opening's binds have an id, so a late removal never
+  takes newer ones; they are made again after a config reload, removed on
+  close and (waiting at most 800 ms) before exit or on SIGTERM, and what a
+  crash left behind is replaced by the next open. `BAR_ANCHOR_RUNTIME_DIR`
+  gives a development build its own.
+- The keyboard is exclusive while open on Hyprland and given up, with the
+  pointer, the moment closing starts. `closing` also tells the server, and
+  whether the press was on the bar (`board.namespace`): the bar then runs
+  `broker board` for the same click, and that one toggle, within 600 ms, is
+  swallowed unless another drawer opened meanwhile.
+- A key meant for the panel must not reach broker's request window, where
+  Enter approves what has the focus. While a request window is mapped, the
+  keyboard is let go at once only for a press that focused the window it
+  landed on; after any other close the panel keeps it until the animation
+  ends and drops every key, as it does when Hyprland can't say. A `show`
+  that comes while the panel closes to make a request makes the request and
+  shows nothing.
+- sway, niri and Hyprland before 0.55 can't report presses. There, or when
+  the reports stop, the surface takes the whole monitor with the keyboard on
+  demand, and the page closes on a click outside the panel, which is spent.
+  With a touch screen attached the surface keeps its monitor too, since
+  Hyprland reports no taps.
 
 Open requests: the approver writes `asks/<requester pid>.json` (names,
 duration, reason, directory, process chain, command, deadline) before it

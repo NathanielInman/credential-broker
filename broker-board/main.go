@@ -15,9 +15,16 @@ import (
 	"bufio"
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/signal"
 	"runtime"
 	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/NathanielInman/credential-broker/broker-board/outside"
 )
 
 //go:embed ui.html
@@ -35,6 +42,14 @@ var (
 
 	ready     = make(chan struct{})
 	readyOnce sync.Once
+
+	// drawer closes the panel on a press outside it. Its name is the
+	// window's layer-shell namespace.
+	drawer = outside.New(layerWindow{}, "broker-board", onOutside)
+
+	// opening is the number of the last show, which the page sends back, so
+	// what an earlier opening's closing animation still says is ignored.
+	opening atomic.Int64
 )
 
 func init() {
@@ -50,10 +65,22 @@ func main() {
 	platformInit()
 	newWindow(page)
 	go pump()
+	go onSignal()
 	runWindow()
+	drawer.Shutdown()
 	send.Lock()
 	proto.Close()
 	send.Unlock()
+}
+
+// onSignal leaves no binds in Hyprland when the process is told to stop.
+func onSignal() {
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	<-stop
+	time.AfterFunc(2*time.Second, func() { os.Exit(1) })
+	drawer.Shutdown()
+	quitWindow()
 }
 
 // pump hands each message from broker to the page once it has loaded,
@@ -65,20 +92,29 @@ func pump() {
 	for sc.Scan() {
 		line := sc.Bytes()
 		var m struct {
-			Type   string `json:"type"`
-			Anchor *struct {
+			Type    string `json:"type"`
+			Bar     string `json:"bar"`
+			Opening int64  `json:"opening"`
+			Anchor  *struct {
 				Monitor string `json:"monitor"`
 			} `json:"anchor"`
 		}
 		if json.Unmarshal(line, &m) != nil {
 			continue
 		}
-		if m.Type == "show" {
+		switch m.Type {
+		case "init":
+			drawer.SetBar(m.Bar)
+		case "show":
 			monitor := ""
 			if m.Anchor != nil {
 				monitor = m.Anchor.Monitor
 			}
+			opening.Store(m.Opening)
+			drawer.Opened()
 			showWindow(monitor)
+		case "hide":
+			drawer.Closing()
 		}
 		// The line goes in as a JS string literal for the page to parse,
 		// never as code. json.Marshal escapes everything that matters.
@@ -94,10 +130,29 @@ func reply(line string) {
 	_, _ = proto.WriteString(line + "\n")
 }
 
+// onOutside handles a press outside the panel: the pointer and the keyboard
+// are given up, and the page has yet to close.
+func onOutside(bar bool) {
+	id := opening.Load()
+	replyClosing(id, "click outside", bar)
+	evalPage(fmt.Sprintf("board.close(%d)", id))
+}
+
+// replyClosing tells broker the panel closes, ahead of the animation. With
+// bar, a press on the bar closed it, and the toggle the bar may be about to
+// run is that same press.
+func replyClosing(id int64, why string, bar bool) {
+	b, _ := json.Marshal(map[string]any{"type": "closing", "opening": id, "why": why, "bar": bar})
+	reply(string(b))
+}
+
 // onMessage handles one message from the page, on the GUI thread.
 func onMessage(line string) {
 	var m struct {
-		Type string `json:"type"`
+		Type    string         `json:"type"`
+		Opening int64          `json:"opening"`
+		Why     string         `json:"why"`
+		Rects   []outside.Rect `json:"rects"`
 	}
 	if json.Unmarshal([]byte(line), &m) != nil {
 		return
@@ -106,7 +161,20 @@ func onMessage(line string) {
 	case "ready":
 		readyOnce.Do(func() { close(ready) })
 		reply(line)
+	case "placed":
+		if m.Opening == opening.Load() {
+			drawer.Placed(m.Rects)
+		}
+	case "closing":
+		if m.Opening == opening.Load() && drawer.Closing() {
+			replyClosing(m.Opening, m.Why, false)
+		}
 	case "hidden":
+		// A panel that has opened again since is not hidden.
+		if m.Opening != opening.Load() {
+			return
+		}
+		drawer.Closing()
 		hideWindow()
 		reply(line)
 	default:
@@ -115,4 +183,7 @@ func onMessage(line string) {
 }
 
 // onHidden handles the compositor closing the surface.
-func onHidden() { reply(`{"type":"hidden"}`) }
+func onHidden() {
+	drawer.Closing()
+	reply(fmt.Sprintf(`{"type":"hidden","opening":%d}`, opening.Load()))
+}
