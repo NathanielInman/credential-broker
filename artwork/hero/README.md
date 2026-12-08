@@ -20,7 +20,7 @@ The SVG is one loop in two acts, on a desktop under the floating Platform waybar
 
 ## Following the real interface
 
-The panel and the request window are drawn from `broker-board/ui.html` and `broker-dialog/ui.html` as they lay out in a browser: positions, sizes, wrapping and colors come from loading each page with a made-up snapshot and reading its boxes. The panel uses the colors it takes from the Platform waybar's `style.css` (see `internal/board/theme.go`). When either page changes, lay it out again the same way and update the numbers in `hero.py`.
+The panel and the request window are drawn from `broker-board/ui.html` and `broker-dialog/ui.html` as they lay out in a browser: positions, sizes, wrapping and colors come from loading each page with a made-up snapshot and reading its boxes. The panel in the hero still wears the colors it took from the Platform waybar's `style.css` before 2.8.0, when it moved to the drawers' shared look (bar-anchor's palette, built into `ui.html`). When either page changes, lay it out again the same way and update the numbers in `hero.py`.
 
 What it shows follows the code, not a mock-up:
 
