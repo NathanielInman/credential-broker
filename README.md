@@ -512,7 +512,7 @@ It needs `broker-board` beside `broker`, with GTK 4, WebKitGTK 6 and `gtk4-layer
 
 Use full paths (`~/.local/bin/broker` for a build from source): a waybar started by systemd usually doesn't have `~/.local/bin` on its `PATH`. The default glyphs are Nerd Font icons; set `bar.glyphs = "unicode"` if your bar font doesn't have them. `broker board --json` prints everything the panel shows, for scripts.
 
-The panel takes its font and colors from waybar's `style.css` (the bar's font, background and text, the first border color, an `@define-color accent`), and `~/.config/broker/board.css` goes on top of that. Everything else lives in `~/.config/broker/board.toml`, and an empty or missing file is a working setup:
+The panel takes its font from `window.drawer` in `~/.config/bar-anchor/style.css`, the one every [bar-anchor](https://github.com/NathanielInman/bar-anchor) drawer uses, and `~/.config/broker/board.css` goes on top of that. Everything else lives in `~/.config/broker/board.toml`, and an empty or missing file is a working setup:
 
 ```toml
 [bar]
@@ -522,10 +522,6 @@ count = true                 # the number of live secrets after the glyph
 [board]
 namespace = "waybar"         # the bar's layer-shell namespace, which tells the edge
 linger = "10m"               # how long the hidden panel stays loaded
-
-[theme]
-from = "waybar"              # waybar | none
-waybar_css = "~/.config/waybar/style.css"
 
 [asks]
 keep_missed = "24h"

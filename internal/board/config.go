@@ -47,10 +47,10 @@ type PanelConfig struct {
 	Linger Duration `toml:"linger"`
 }
 
+// ThemeConfig is no longer read: the panel wears the drawers' shared look
+// instead of the bar's colors. It stays so an older board.toml still loads.
 type ThemeConfig struct {
-	// From is "waybar" (font and colors from waybar's style.css) or "none".
-	From string `toml:"from"`
-	// WaybarCSS is the stylesheet read with from = "waybar".
+	From      string `toml:"from"`
 	WaybarCSS string `toml:"waybar_css"`
 }
 
@@ -148,12 +148,6 @@ func (c *Config) Defaults() {
 	if c.Board.Linger == 0 {
 		c.Board.Linger = Duration(10 * time.Minute)
 	}
-	if c.Theme.From == "" {
-		c.Theme.From = "waybar"
-	}
-	if c.Theme.WaybarCSS == "" {
-		c.Theme.WaybarCSS = "~/.config/waybar/style.css"
-	}
 	if c.Asks.KeepMissed == 0 {
 		c.Asks.KeepMissed = Duration(24 * time.Hour)
 	}
@@ -191,11 +185,6 @@ func (c *Config) validate() error {
 	case "nerd", "unicode":
 	default:
 		return fmt.Errorf("bar.glyphs is %q, want nerd or unicode", c.Bar.Glyphs)
-	}
-	switch c.Theme.From {
-	case "waybar", "none":
-	default:
-		return fmt.Errorf("theme.from is %q, want waybar or none", c.Theme.From)
 	}
 	switch c.Lock.OnScreenLock {
 	case "keep", "revoke":

@@ -49,6 +49,11 @@ name = "cloudflare"
 secrets = ["CLOUDFLARE_*"]
 for = "2h"
 key = "c"
+
+# no longer read, but an older file with it still loads
+[theme]
+from = "waybar"
+waybar_css = "~/.config/waybar/style.css"
 `), 0o600)
 	c, err = LoadConfig(file)
 	if err != nil {
@@ -105,23 +110,43 @@ func TestComputeAnchor(t *testing.T) {
 	}
 }
 
-func TestWaybarTheme(t *testing.T) {
+func TestDrawerFont(t *testing.T) {
 	css := `
-/* Nord */
-@define-color frost #88C0D0;
-* { font-family: "PragmataPro Liga", monospace; font-size: 18px; }
-window#waybar { background: #282A2E; color: #C5C8C6; }
-window#waybar.hidden { opacity: .2; }
-#clock { padding: 0 6px; border-right: 1px solid #4c566a; }
-#clock:hover { background: rgba(76, 86, 106, 0.6); }
+/* every drawer */
+@define-color ba_accent #88c0d0;
+window.drawer { font-family: "Iosevka Term", monospace; }
+window.drawer label { font-family: serif; }
+.panel, window.drawer { font-family: "PragmataPro Liga", monospace; }
+window.drawerish { font-family: cursive; }
 `
-	th := WaybarTheme(css)
-	if th.Font != `"PragmataPro Liga", monospace` || th.Bar != "#282A2E" || th.FG != "#C5C8C6" ||
-		th.Line != "#4c566a" || th.Accent != "#88C0D0" || !strings.HasPrefix(th.Hover, "rgba(") {
+	if got := DrawerFont(css); got != `"PragmataPro Liga", monospace` {
+		t.Fatalf("got %q", got)
+	}
+	if got := DrawerFont("window.drawer { color: red; }"); got != "" {
+		t.Fatalf("no font: got %q", got)
+	}
+
+	dir := t.TempDir()
+	drawers, user := filepath.Join(dir, "style.css"), filepath.Join(dir, "board.css")
+	if th := LoadTheme(drawers, user); th != (Theme{}) {
+		t.Fatalf("missing files: %+v", th)
+	}
+	os.WriteFile(drawers, []byte(css), 0o600)
+	os.WriteFile(user, []byte("#panel { width: 500px; }"), 0o600)
+	if th := LoadTheme(drawers, user); th.Font != `"PragmataPro Liga", monospace` || th.CSS != "#panel { width: 500px; }" {
 		t.Fatalf("got %+v", th)
 	}
-	if th.Panel == "" || th.Dim == "" {
-		t.Fatalf("derived colors missing: %+v", th)
+}
+
+func TestDrawersCSS(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", "")
+	if got := DrawersCSS("/home/u"); got != filepath.Join("/home/u", ".config", "bar-anchor", "style.css") {
+		t.Fatalf("got %q", got)
+	}
+	cfg := filepath.Join(t.TempDir(), "cfg")
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	if got := DrawersCSS("/home/u"); got != filepath.Join(cfg, "bar-anchor", "style.css") {
+		t.Fatalf("got %q", got)
 	}
 }
 

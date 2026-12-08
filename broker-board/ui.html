@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
 <style id="base">
-  /* Signal Box: Nord on the bar's own background unless the bar's
-     stylesheet says otherwise (the "init" message overrides these). */
+  /* Signal Box: Nord on a dark panel. The "init" message brings only the
+     drawers' font from bar-anchor's style.css and the user's own board.css. */
   :root {
     --font: "JetBrains Mono", "PragmataPro Liga", "DejaVu Sans Mono", monospace;
     --bar: #282a2e; --panel: #24272c; --tile: #2c3036; --tile-2: #353a41; --well: #1d2024;
@@ -706,13 +706,10 @@
     try { m = JSON.parse(line); } catch (e) { return; }
     switch (m.type) {
       case "init": {
+        // The font every drawer uses (bar-anchor's style.css), then the
+        // user's own board.css.
         const th = m.theme || {};
-        const map = { font: "--font", bar: "--bar", panel: "--panel", tile: "--tile", fg: "--fg", dim: "--dim", line: "--line", accent: "--accent", hover: "--hover" };
-        let css = ":root{";
-        for (const k in map) if (th[k] && /^[#\w\s,"'().%-]+$/.test(th[k])) css += map[k] + ":" + th[k] + ";";
-        if (th.font) css += "--font:" + th.font + ", \"JetBrains Mono\", monospace;";
-        css += "}";
-        $("theme").textContent = css;
+        $("theme").textContent = th.font && /^[\w\s,"'.-]+$/.test(th.font) ? ":root{--font:" + th.font + ", monospace;}" : "";
         $("user").textContent = th.css || "";
         break;
       }

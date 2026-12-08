@@ -254,7 +254,7 @@ func (s *boardServer) ensureWindow() error {
 		s.mu.Unlock()
 		return errors.New("the Signal Box window did not load")
 	}
-	s.send(map[string]any{"type": "init", "theme": board.LoadTheme(cfg, home, s.p.BoardCSS()), "bar": cfg.Board.Namespace})
+	s.send(map[string]any{"type": "init", "theme": board.LoadTheme(board.DrawersCSS(home), s.p.BoardCSS()), "bar": cfg.Board.Namespace})
 	return nil
 }
 

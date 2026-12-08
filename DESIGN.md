@@ -321,8 +321,9 @@ Pieces:
   as if typed. A `request` closes the panel first, so the request window is
   not under the overlay.
 - `broker-board` speaks JSON lines like broker-dialog: messages in on stdin
-  (`init` with the theme, `snapshot`, `show` with the anchor and tab, `hide`,
-  `result`), replies on stdout (`ready`, `closing`, `hidden`, `action`). It is a
+  (`init` with the drawers' font and the user's board.css, `snapshot`,
+  `show` with the anchor and tab, `hide`, `result`), replies on stdout
+  (`ready`, `closing`, `hidden`, `action`). It is a
   transparent layer-shell surface on the overlay layer, anchored to all four
   edges with exclusive zone 0, so it covers the monitor less the bar; it maps
   on `show` on the monitor whose connector (DP-2) the anchor names. The page
