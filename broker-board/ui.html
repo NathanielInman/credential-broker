@@ -29,15 +29,12 @@
 
   #backdrop { position: fixed; inset: 0; }
   #panel:focus, #panel:focus-visible { outline: none; }
+  /* The panel opens and closes by script (the motion section below): it
+     slides, fades and unfolds a rounded clip, and never scales. */
   #panel { position: fixed; width: 460px; display: flex; flex-direction: column; overflow: hidden;
     padding: 12px 12px 0; background: var(--panel); border: 1px solid var(--border); border-radius: 16px;
-    box-shadow: 0 20px 50px rgba(0,0,0,.55), 0 0 0 1px rgba(0,0,0,.35);
-    opacity: 0; transform: scale(.06); visibility: hidden;
-    transition: transform .52s cubic-bezier(.17,1.22,.32,1), opacity .18s ease; }
-  #panel.open { opacity: 1; transform: scale(1); visibility: visible; }
-  #panel.closing { visibility: visible; transition: transform .24s cubic-bezier(.5,0,.75,0), opacity .2s ease .04s; }
-  #panel.play .stag { animation: rise .4s cubic-bezier(.2,.9,.3,1) both; animation-delay: calc(var(--i, 0) * 38ms + 110ms); }
-  @keyframes rise { from { opacity: 0; transform: translateY(9px) scale(.985); } to { opacity: 1; transform: none; } }
+    box-shadow: 0 20px 50px rgba(0,0,0,.55), 0 0 0 1px rgba(0,0,0,.35); visibility: hidden; }
+  #panel.open, #panel.closing { visibility: visible; }
   /* Switching tabs keeps everything on screen: the new tab's body slides in
      a few pixels from the side it came from, without fading out first. */
   main.from-right { animation: tab-right .16s cubic-bezier(.2,.8,.3,1); }
@@ -173,7 +170,7 @@
 <!-- data-takes-clicks: the window takes the pointer here and nowhere else.
      Anything that reaches past the panel needs it too. -->
 <section id="panel" role="dialog" aria-label="Signal Box" data-takes-clicks>
-  <header class="stag" style="--i:0">
+  <header>
     <div class="ttl"><div class="name"><i id="lamp"></i>SIGNAL BOX</div><div class="meta" id="meta"></div></div>
     <span class="chip quiet" id="chip">nothing live</span>
   </header>
@@ -265,7 +262,7 @@
   }
 
   // ---------- placement: the panel sits against the bar's edge, centered
-  // on the click and clamped to the screen; it scales out of the click.
+  // on the click and clamped to the screen; it unfolds out of the click.
   const GAP = 10, SIDE = 10;
   function place() {
     const p = $("panel");
@@ -290,7 +287,7 @@
     }
     p.style.left = x + "px"; p.style.top = y + "px";
     post({ type: "log", place: { sw, sh, x: Math.round(x), y: Math.round(y), edge: a && a.edge } });
-    p.style.transformOrigin = ox + "px " + oy + "px";
+    origin = [ox, oy];
     report();
   }
   // report says what of the window takes clicks. The layout box is where an
@@ -318,8 +315,8 @@
     else if (snap && (snap.asks.length || (snap.lamp.level === "missed"))) tab = "asks";
     sel = 0; filterText = "";
     const p = $("panel");
-    p.classList.remove("closing", "open", "play");
-    p.style.transition = "none";
+    p.classList.remove("closing", "open");
+    still();
     // The surface was just mapped: wait until the compositor has given it
     // its size before placing the panel against the bar.
     let tries = 0, started = false;
@@ -329,9 +326,8 @@
       started = true;
       place();
       render();
-      void p.offsetWidth;
-      p.style.transition = "";
-      p.classList.add("open", "play");
+      playIn(mine);
+      p.classList.add("open");
       open = true;
       setTimeout(() => p.focus(), 30);
     };
@@ -340,11 +336,6 @@
     setTimeout(go, 60);
   }
   window.addEventListener("resize", () => { if (open) place(); });
-  $("panel").addEventListener("transitionend", (e) => {
-    if (e.target !== e.currentTarget) return;
-    if (open) report();
-    else if (ending) ending.fin();
-  });
   function hide(then, why) {
     if (ending) return;
     const mine = ++run;
@@ -356,16 +347,129 @@
     if (document.activeElement) document.activeElement.blur();
     const p = $("panel");
     p.classList.add("closing");
-    p.classList.remove("open", "play");
+    p.classList.remove("open");
     const fin = () => {
       if (mine !== run) return;
       run++;
       ending = null;
+      still();
       p.classList.remove("closing");
       hidden();
     };
     ending = { then, fin };
-    setTimeout(fin, 320);
+    playOut(mine, fin);
+    // Without frames (outputs asleep) the ease never runs; close anyway.
+    setTimeout(fin, 400);
+  }
+
+  // ---------- motion: bar-anchor's (src/motion.rs), so Signal Box opens
+  // like every other drawer. The panel never scales: on a spring it slides
+  // in from the bar's edge, fades in, and grows a rounded clip out of the
+  // click; its rows rise in after it, a beat apart. Closing eases the same
+  // way back in 170 ms.
+  const PANEL = { reveal: 0.45, slide: 26, k: 340, c: 24 };
+  const ROW = { rise: 12, k: 420, c: 26 };
+  const RADIUS = 16, SHADOW = 72, CLOSE_MS = 170;
+  // When the nth row starts to move, in ms after the panel.
+  const stagger = (n) => 70 + Math.min(n, 24) * 26;
+  const calm = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  // origin is where the panel unfolds from, in its own coordinates (place).
+  let origin = [0, 0], motion = null;
+
+  // spring moves st ({x, v}) toward 1 over dt seconds, in small steps so a
+  // dropped frame cannot blow up, and says whether it has settled.
+  function spring(st, m, dt) {
+    const steps = Math.max(1, Math.ceil(dt / 0.004)), hs = dt / steps;
+    for (let n = 0; n < steps; n++) {
+      st.v += (-m.k * (st.x - 1) - m.c * st.v) * hs;
+      st.x += st.v * hs;
+    }
+    if (Math.abs(st.x - 1) < 0.0015 && Math.abs(st.v) < 0.01) { st.x = 1; st.v = 0; return true; }
+    return false;
+  }
+  // drawPanel shows the panel at progress pr (0 hidden, 1 open).
+  function drawPanel(pr) {
+    const el = $("panel"), m = motion;
+    if (!m || pr >= 1 - 1e-4) { el.style.opacity = el.style.transform = el.style.clipPath = ""; return; }
+    el.style.opacity = String(clamp(pr * 1.7, 0, 1));
+    el.style.transform = `translate(${((1 - pr) * m.dx).toFixed(2)}px, ${((1 - pr) * m.dy).toFixed(2)}px)`;
+    // The rectangle the panel would cover scaled around the origin, so it
+    // opens out of the click; the shadow comes in as it finishes.
+    const f = PANEL.reveal, sc = clamp(f + (1 - f) * pr, 0, 1), k = clamp((sc - f) / (1 - f), 0, 1);
+    const pad = SHADOW * k * k, [ox, oy] = origin, w = m.w, hh = m.h;
+    const x = ox - ox * sc - pad, y = oy - oy * sc - pad, rw = w * sc + 2 * pad, rh = hh * sc + 2 * pad;
+    const px = (v) => v.toFixed(2) + "px";
+    el.style.clipPath = `inset(${px(y)} ${px(w - x - rw)} ${px(hh - y - rh)} ${px(x)} round ${px(RADIUS + pad)})`;
+  }
+  function drawRow(r) {
+    if (r.x >= 1 - 1e-4) { r.el.style.opacity = r.el.style.transform = ""; return; }
+    r.el.style.opacity = String(clamp(r.x * 1.7, 0, 1));
+    r.el.style.transform = `translateY(${((1 - r.x) * ROW.rise).toFixed(2)}px)`;
+  }
+  // still ends any motion and leaves everything where it rests.
+  function still() {
+    const m = motion;
+    motion = null;
+    drawPanel(1);
+    if (m) for (const r of m.rows) { r.x = 1; drawRow(r); }
+  }
+  function playIn(mine) {
+    still();
+    if (calm()) { report(); return; }
+    const p = $("panel");
+    const rows = Array.from(p.querySelectorAll(".stag"), (el, n) => ({ el, delay: stagger(n), x: 0, v: 0, done: false }));
+    motion = { mine, kind: "in", ...fromBar(), w: p.offsetWidth, h: p.offsetHeight, x: 0, v: 0, pr: 0, done: false, rows, t0: null, last: null };
+    drawPanel(0);
+    rows.forEach(drawRow);
+    requestAnimationFrame(tick);
+    // A view that gets no frames would keep the panel hidden.
+    setTimeout(() => { if (motion && motion.mine === mine && motion.kind === "in") { still(); report(); } }, 2000);
+  }
+  function playOut(mine, fin) {
+    const m = motion;
+    if (calm()) { fin(); return; }
+    const p = $("panel"), from = m ? m.pr : 1;
+    motion = { mine, kind: "out", ...fromBar(), w: p.offsetWidth, h: p.offsetHeight, from, pr: from, rows: m ? m.rows : [], fin, t0: null, last: null };
+    requestAnimationFrame(tick);
+  }
+  // fromBar is where the panel slides from: up from a bottom bar, down from
+  // a top one, sideways from a side one.
+  function fromBar() {
+    const d = PANEL.slide, edge = anchor && !anchor.center ? anchor.edge : "bottom";
+    const [dx, dy] = edge === "top" ? [0, -d] : edge === "left" ? [-d, 0] : edge === "right" ? [d, 0] : [0, d];
+    return { dx, dy };
+  }
+  function tick(now) {
+    const m = motion;
+    if (!m || m.mine !== run) return;
+    if (m.t0 === null) m.t0 = now;
+    const dt = m.last === null ? 1 / 60 : clamp((now - m.last) / 1000, 0, 0.05);
+    m.last = now;
+    const t = now - m.t0;
+    let moving = false;
+    for (const r of m.rows) {
+      if (r.done) continue;
+      moving = true;
+      if (t < r.delay) continue;
+      r.done = spring(r, ROW, dt);
+      drawRow(r);
+    }
+    if (m.kind === "out") {
+      const k = clamp(t / CLOSE_MS, 0, 1);
+      m.pr = m.from * (1 - k * k);
+      drawPanel(m.pr);
+      if (k >= 1) { m.fin(); return; }
+      moving = true;
+    } else if (!m.done) {
+      m.done = spring(m, PANEL, dt);
+      m.pr = m.x;
+      drawPanel(m.pr);
+      moving = moving || !m.done;
+    }
+    if (moving) { requestAnimationFrame(tick); return; }
+    motion = null;
+    report();
   }
 
   function toast(text, err) {
@@ -424,14 +528,13 @@
   function liveBody(main) {
     const rows = snap.grants;
     const live = rows.filter((g) => !g.changed);
-    let i = 0;
     if (!rows.length) {
-      main.append(h("div", { class: "tile empty stag", style: "--i:1" }, h("b", {}, "Nothing is granted."),
+      main.append(h("div", { class: "tile empty stag" }, h("b", {}, "Nothing is granted."),
         "Agents that need a private secret will ask, and the lamp will tell you."));
     } else {
       const total = live.reduce((a, g) => a + g.names.length, 0);
       const soon = live.slice().sort((a, b) => t(a.expires) - t(b.expires))[0];
-      main.append(h("div", { class: "strip stag", style: "--i:" + (++i) },
+      main.append(h("div", { class: "strip stag" },
         h("span", { class: "grow" }, total + (total === 1 ? " secret" : " secrets") + " in " + live.length + (live.length === 1 ? " grant" : " grants"),
           soon ? [" · next to end: ", h("b", {}, soon.names[0]), " in ", h("span", { "data-left": soon.expires }, left(t(soon.expires) - now()))] : null),
         live.length ? h("button", { class: "btn warn", onclick: () => act("revoke_all", {}) }, "Revoke all", h("kbd", {}, "R")) : null));
@@ -440,7 +543,7 @@
         const frac = Math.max(0.02, Math.min(1, ms / (g.total * 1000)));
         const color = g.changed ? "var(--idle)" : ms < 15 * 60 * 1000 ? "var(--caution)" : "var(--frost)";
         const who = g.who === "you" ? "you, from a terminal" : g.who === "Signal Box" ? "you, from Signal Box" : g.who;
-        main.append(h("div", { class: "tile grant stag" + (idx === sel ? " sel" : "") + (g.changed ? " changed" : ""), style: "--i:" + (++i), "data-id": g.id,
+        main.append(h("div", { class: "tile grant stag" + (idx === sel ? " sel" : "") + (g.changed ? " changed" : ""), "data-id": g.id,
           onmouseenter: () => { sel = idx; markSel(); } },
           h("span", { "data-ring": g.id }, ring(frac, left(ms), color)),
           h("div", { class: "gnames" }, g.bundle ? [h("span", { class: "bundle" }, g.bundle), g.names.length + " secrets"] : names(g.names, 2)),
@@ -452,12 +555,12 @@
             h("button", { class: "btn warn", onclick: () => act("revoke", { names: g.names }) }, "Revoke"),
             g.changed ? null : h("button", { class: "btn", title: "Extend by an hour (one touch)", onclick: () => extend(g) }, "+1h"))));
       });
-      main.append(h("p", { class: "note stag", style: "--i:" + (++i) }, "A live secret works for any agent on this machine, not only the one that asked."));
+      main.append(h("p", { class: "note stag" }, "A live secret works for any agent on this machine, not only the one that asked."));
     }
     if (snap.bundles.length) {
-      main.append(h("div", { class: "sect stag", style: "--i:" + (++i) }, h("span", {}, "Bundles"), h("span", {}, "one touch each")));
+      main.append(h("div", { class: "sect stag" }, h("span", {}, "Bundles"), h("span", {}, "one touch each")));
       for (const b of snap.bundles) {
-        main.append(h("div", { class: "strip stag", style: "--i:" + (++i) },
+        main.append(h("div", { class: "strip stag" },
           h("span", { class: "grow" }, h("b", {}, b.name), " · " + b.names.length + " secrets for " + left(b.for * 1000), b.live ? h("span", { style: "color:var(--frost)" }, " · live") : ""),
           h("button", { class: "btn" + (b.live ? "" : " go"), onclick: () => grantBundle(b) }, b.live ? "Renew" : "Grant", b.key ? h("kbd", {}, b.key) : null)));
       }
@@ -470,9 +573,8 @@
   function grantBundle(b) { request(b.names, b.for, "From Signal Box: the " + b.name + " bundle"); }
 
   function asksBody(main) {
-    let i = 0;
     for (const a of snap.asks) {
-      main.append(h("div", { class: "tile ask stag", style: "--i:" + (++i) },
+      main.append(h("div", { class: "tile ask stag" },
         h("div", { class: "top" }, h("b", {}, (a.extend ? "Extend " : a.who + " wants ") + names(a.names, 3)),
           h("span", { class: "cd", "data-deadline": a.deadline }, mmss(t(a.deadline) - now()))),
         h("dl", { class: "kv" },
@@ -485,10 +587,10 @@
           "Approve or deny in the request window" + (snap.zone === "hardware" ? ", or on your phone" : "") + "."))));
     }
     if (snap.missed.length) {
-      main.append(h("div", { class: "sect stag", style: "--i:" + (++i) }, h("span", {}, "Missed while you were away"), h("span", {}, "nobody answered")));
+      main.append(h("div", { class: "sect stag" }, h("span", {}, "Missed while you were away"), h("span", {}, "nobody answered")));
       snap.missed.forEach((m, idx) => {
         const secs = parseDur(m.for) || 3600;
-        main.append(h("div", { class: "tile missed stag" + (idx === sel ? " sel" : ""), style: "--i:" + (++i), onmouseenter: () => { sel = idx; markSel(); } },
+        main.append(h("div", { class: "tile missed stag" + (idx === sel ? " sel" : ""), onmouseenter: () => { sel = idx; markSel(); } },
           h("span", { class: "t" }, hhmm(m.ts)),
           h("span", { class: "n" }, names(m.names, 3), " · " + m.for),
           h("span", { class: "w" }, m.who, m.cwd ? " in " + m.cwd : "", m.reason ? [" · ", h("q", {}, m.reason)] : "",
@@ -497,17 +599,17 @@
             h("button", { class: "btn go", onclick: () => request(m.names, secs, "From Signal Box: a request missed at " + hhmm(m.ts)) }, "Grant now"),
             h("button", { class: "btn", onclick: () => act("dismiss", { keys: [m.key] }) }, "Dismiss"))));
       });
-      main.append(h("p", { class: "note stag", style: "--i:" + (++i) }, "Grant now takes one touch, so the agent's next exec finds the grant instead of asking again."));
+      main.append(h("p", { class: "note stag" }, "Grant now takes one touch, so the agent's next exec finds the grant instead of asking again."));
     }
     if (!snap.asks.length && !snap.missed.length) {
-      main.append(h("div", { class: "tile empty stag", style: "--i:1" }, h("b", {}, "No asks waiting."),
+      main.append(h("div", { class: "tile empty stag" }, h("b", {}, "No asks waiting."),
         "Today: " + snap.today.answered + " answered, " + snap.today.missed + " missed."));
     }
   }
 
   function filterBox(main, placeholder) {
     const input = h("input", { id: "filter", placeholder, value: filterText, oninput: (e) => { filterText = e.target.value; renderBodyOnly(); } });
-    main.append(h("label", { class: "filter stag", style: "--i:1" }, h("span", {}, "/"), input));
+    main.append(h("label", { class: "filter stag" }, h("span", {}, "/"), input));
     return input;
   }
   function matches(...parts) {
@@ -517,7 +619,6 @@
   }
 
   function registerBody(main, listOnly) {
-    let i = 1;
     if (!listOnly) {
       const W = 420, H = 58, end = now() / 1000, start = end - 86400;
       const x = (sec) => 10 + ((sec - start) / 86400) * (W - 20);
@@ -539,7 +640,7 @@
       svg.append(s("line", { x1: x(end), x2: x(end), y1: 10, y2: 47, stroke: "var(--bright)", "stroke-opacity": ".45", "stroke-dasharray": "2 2" }));
       const nowT = s("text", { x: x(end) - 2, y: 8, fill: "var(--fg)", "font-size": 9, "text-anchor": "end", "font-family": "inherit" });
       nowT.textContent = "now"; svg.append(nowT);
-      main.append(h("div", { class: "tile day stag", style: "--i:0;padding:7px 9px" }, svg));
+      main.append(h("div", { class: "tile day stag", style: "padding:7px 9px" }, svg));
       filterBox(main, "filter by secret, directory or agent");
     }
     const eps = snap.register.episodes.filter((e) => matches(e.names, e.cwd, e.who, e.why, e.kind));
@@ -588,7 +689,7 @@
   function vaultBody(main, listOnly) {
     const v = snap.vault;
     if (!listOnly) {
-      main.append(h("div", { class: "vstats stag", style: "--i:0" },
+      main.append(h("div", { class: "vstats stag" },
         h("div", {}, h("b", {}, v.total), h("span", {}, "secrets")),
         h("div", {}, h("b", {}, v.private), h("span", {}, "private")),
         h("div", {}, h("b", {}, v.stale), h("span", {}, "stale")),
@@ -624,12 +725,12 @@
     vault: [["/", "filter"], ["tab", "next tab"], ["esc", "close"]],
   };
 
-  function render(play) {
+  function render(fromTop) {
     if (!snap) return;
     lampChip();
     renderTabs();
     const main = $("body");
-    const keepScroll = play ? 0 : main.scrollTop;
+    const keepScroll = fromTop ? 0 : main.scrollTop;
     const focusedFilter = document.activeElement && document.activeElement.id === "filter";
     main.replaceChildren();
     ({ live: liveBody, asks: asksBody, register: registerBody, vault: vaultBody })[tab](main);
@@ -637,13 +738,10 @@
     const keys = FOOT[tab].slice();
     if (tab === "live" && snap.bundles.some((b) => b.key)) keys.splice(keys.length - 1, 0, [snap.bundles.filter((b) => b.key).map((b) => b.key).join("/"), "bundle"]);
     $("foot").replaceChildren(...keys.map(([k, l], n) => [n ? " · " : "", h("b", {}, k), " " + l]).flat());
-    const p = $("panel");
-    if (play) { p.classList.remove("play"); void p.offsetWidth; p.classList.add("play"); }
-    else p.classList.remove("play");
     if (focusedFilter) { const f = $("filter"); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }
   }
-  // switchTab shows another tab in place. Only opening the panel replays
-  // the staggered entrance; a tab switch slides the new body in.
+  // switchTab shows another tab in place. Only opening the panel plays
+  // the rows in; a tab switch slides the new body in.
   function switchTab(id) {
     if (id === tab) return;
     const dir = TABS.indexOf(id) > TABS.indexOf(tab) ? "from-right" : "from-left";

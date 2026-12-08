@@ -512,7 +512,7 @@ It needs `broker-board` beside `broker`, with GTK 4, WebKitGTK 6 and `gtk4-layer
 
 Use full paths (`~/.local/bin/broker` for a build from source): a waybar started by systemd usually doesn't have `~/.local/bin` on its `PATH`. The default glyphs are Nerd Font icons; set `bar.glyphs = "unicode"` if your bar font doesn't have them. `broker board --json` prints everything the panel shows, for scripts.
 
-The panel takes its font from `window.drawer` in `~/.config/bar-anchor/style.css`, the one every [bar-anchor](https://github.com/NathanielInman/bar-anchor) drawer uses, and `~/.config/broker/board.css` goes on top of that. Everything else lives in `~/.config/broker/board.toml`, and an empty or missing file is a working setup:
+The panel wears the look every [bar-anchor](https://github.com/NathanielInman/bar-anchor) drawer shares (its colors, shapes and opening), and takes their font from `window.drawer` in `~/.config/bar-anchor/style.css`, so it matches Switchyard, Roundhouse and the rest rather than the bar. `~/.config/broker/board.css` goes on top of that. Everything else lives in `~/.config/broker/board.toml`, and an empty or missing file is a working setup:
 
 ```toml
 [bar]

@@ -328,7 +328,10 @@ Pieces:
   edges with exclusive zone 0, so it covers the monitor less the bar; it maps
   on `show` on the monitor whose connector (DP-2) the anchor names. The page
   places the panel against the bar's edge, centered on the click and clamped
-  to the screen, scales it out of the click point, and on close sends
+  to the screen, and opens it the way every bar-anchor drawer opens (its
+  `motion.rs`, ported to script): on a spring it slides in from the bar's
+  edge and fades in while a rounded clip grows out of the click point, and
+  its rows rise in after it, a beat apart. It never scales. On close it sends
   `closing` before the animation and `hidden` after it, which unmaps the
   surface. Each `show` has a number (`opening`) that both carry, so what an
   earlier opening still has to say is ignored.
