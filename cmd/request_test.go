@@ -40,11 +40,17 @@ const (
 	// envAsksSeen is where the fake window copies the open request files
 	// it finds when its request arrives.
 	envAsksSeen = "BROKER_TEST_ASKS_SEEN"
+	// envPaused makes a test approver see the desktop's notifications as
+	// paused; without it they never are, whatever this desktop says.
+	envPaused = "BROKER_TEST_PAUSED"
 )
 
 func init() {
 	if os.Getenv(envBeWindow) != "" {
 		os.Exit(fakeWindow())
+	}
+	if os.Getenv(envBroker) != "" {
+		notificationsPaused = func() bool { return os.Getenv(envPaused) != "" }
 	}
 	// An approver started by a test shows its window with the script,
 	// and without one never opens a real window on the desktop.

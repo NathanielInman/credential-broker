@@ -239,6 +239,28 @@ func TestPhoneEnrollRequestRm(t *testing.T) {
 		t.Fatalf("request: exit %d, %q, %q", r.code, r.out, r.err)
 	}
 
+	// With the desktop's notifications paused, a request that could show
+	// the window goes to the phone alone.
+	t.Setenv(envPaused, "1")
+	windowLog := useWindow(t, "wait")
+	go func() {
+		var o, e bytes.Buffer
+		c := run("test", []string{"request", "DB_PASS", "--for", "1h"}, strings.NewReader(""), &o, &e)
+		reqDone <- result{o.String(), e.String(), c}
+	}()
+	after = 0 // a new request's page counts from the start
+	ph.poll(&after, "request")
+	if code, out, err := ph.call("POST", "/api/unlock", map[string]any{"prf": b64url.EncodeToString(prf), "for": 900}); err != nil || code != http.StatusNoContent {
+		t.Fatalf("unlock while paused: %d %v %v", code, out, err)
+	}
+	r = <-reqDone
+	if r.code != 0 || !strings.HasPrefix(r.out, "granted DB_PASS for 15m ") || !strings.Contains(r.err, "notifications are paused") {
+		t.Fatalf("request while paused: exit %d, %q, %q", r.code, r.out, r.err)
+	}
+	if data, err := os.ReadFile(windowLog); err == nil && len(data) > 0 {
+		t.Fatalf("the window opened while notifications were paused: %s", data)
+	}
+
 	// Removing the phone rewraps the vault without its key.
 	p, _ := paths.Resolve()
 	mustRun(t, "phone", "rm", "pixel")

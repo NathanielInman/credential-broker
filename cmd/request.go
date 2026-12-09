@@ -484,7 +484,15 @@ func approve(req *requestFile, e *audit.Entry, stderr io.Writer) (requestResult,
 		}
 	}
 	var dialog *exec.Cmd
-	if werr := desktopWindow(); werr == nil {
+	werr := desktopWindow()
+	// Do-not-disturb on the desktop keeps the window away when the phone
+	// can ask instead. Without a phone the window shows anyway: hiding
+	// it would only run the request out.
+	if werr == nil && page != nil && notificationsPaused() {
+		werr = errors.New("the desktop's notifications are paused")
+		fmt.Fprintln(stderr, "broker: the desktop's notifications are paused, so only the phone is asked")
+	}
+	if werr == nil {
 		if dialog, err = dialogCommand(); err != nil && page == nil {
 			return res, err
 		}
