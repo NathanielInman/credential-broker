@@ -1,6 +1,6 @@
 # Maintainer: Nathaniel Inman <nate@theoestudio.com>
 pkgname=credential-broker-bin
-pkgver=2.9.0
+pkgver=2.9.1
 pkgrel=1
 pkgdesc='Local secret store for AI agents: agents run commands with secrets without seeing them'
 arch=('x86_64' 'aarch64')
@@ -19,8 +19,8 @@ conflicts=('credential-broker')
 options=('!debug' '!strip')
 source_x86_64=("$url/releases/download/v$pkgver/broker_${pkgver}_linux_amd64.tar.gz")
 source_aarch64=("$url/releases/download/v$pkgver/broker_${pkgver}_linux_arm64.tar.gz")
-sha256sums_x86_64=('5789846c2dd85e498590328b00861dddcea0f7b758a59179e971e36fb61da649')
-sha256sums_aarch64=('fe352ce6be89ed1094a1e4f7a73c9d2d122460535238865ee0a2e78bd59582a2')
+sha256sums_x86_64=('956b9dbfd4718e3518b894842b8f52f39803888877c7286bf7f1c4f7af8b0292')
+sha256sums_aarch64=('1ec3261ba24709f7bb6d6bbac7a624e1a4b77ae875593acca87fa07df728eaff')
 
 package() {
   local dir=broker_${pkgver}_linux_amd64
