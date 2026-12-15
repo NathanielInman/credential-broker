@@ -1,6 +1,6 @@
 pkgbase = credential-broker-bin
 	pkgdesc = Local secret store for AI agents: agents run commands with secrets without seeing them
-	pkgver = 2.9.1
+	pkgver = 2.9.2
 	pkgrel = 1
 	url = https://github.com/NathanielInman/credential-broker
 	arch = x86_64
@@ -21,9 +21,9 @@ pkgbase = credential-broker-bin
 	conflicts = credential-broker
 	options = !debug
 	options = !strip
-	source_x86_64 = https://github.com/NathanielInman/credential-broker/releases/download/v2.9.1/broker_2.9.1_linux_amd64.tar.gz
-	sha256sums_x86_64 = 956b9dbfd4718e3518b894842b8f52f39803888877c7286bf7f1c4f7af8b0292
-	source_aarch64 = https://github.com/NathanielInman/credential-broker/releases/download/v2.9.1/broker_2.9.1_linux_arm64.tar.gz
-	sha256sums_aarch64 = 1ec3261ba24709f7bb6d6bbac7a624e1a4b77ae875593acca87fa07df728eaff
+	source_x86_64 = https://github.com/NathanielInman/credential-broker/releases/download/v2.9.2/broker_2.9.2_linux_amd64.tar.gz
+	sha256sums_x86_64 = 6da1f62c8f7d6329f3e8dd120086fdbdc1cd54712951ddc3efffee0f33649e8c
+	source_aarch64 = https://github.com/NathanielInman/credential-broker/releases/download/v2.9.2/broker_2.9.2_linux_arm64.tar.gz
+	sha256sums_aarch64 = e3d7f81874cadf90b428b426dd5254ec069cc155fa83575e25181506b61ea169
 
 pkgname = credential-broker-bin
