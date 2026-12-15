@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"filippo.io/age/plugin"
 
 	"github.com/NathanielInman/credential-broker/internal/approval"
 	"github.com/NathanielInman/credential-broker/internal/audit"
@@ -557,6 +558,42 @@ func TestApproveBy(t *testing.T) {
 		by, device := approveBy(&config.Config{Unlock: tc.unlocks})
 		if by != tc.by || device != tc.device {
 			t.Errorf("%+v: %q %q, want %q %q", tc.unlocks, by, device, tc.by, tc.device)
+		}
+	}
+}
+
+func TestUnlockFailure(t *testing.T) {
+	const file = "/home/u/.local/share/broker/private.age"
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{
+			errors.New("unwrap " + file + ": yubikey plugin: Failed to decrypt YubiKey stanza"),
+			"The YubiKey did not feel a touch in time. Hold your finger on it until it stops blinking.",
+		},
+		{
+			errors.New("unwrap " + file + ": yubikey plugin: Could not find YubiKey with serial 123"),
+			"Could not reach the YubiKey. Check that it is plugged in.",
+		},
+		{
+			fmt.Errorf("unwrap %s: %w", file, &plugin.NotFoundError{Name: "yubikey", Err: exec.ErrNotFound}),
+			"Could not unlock: age-plugin-yubikey is not installed.",
+		},
+		{
+			errors.New("unwrap " + file + ": wrong passphrase"),
+			"Wrong passphrase.",
+		},
+		{
+			errors.Join(
+				errors.New(`unwrap C:\Users\u\broker\private.age: se plugin: Touch ID was cancelled.`),
+				errors.New("unlock identity from /home/u/stub.txt: no such file or directory"),
+			),
+			"Could not unlock: Touch ID was cancelled. No such file or directory.",
+		},
+	} {
+		if got := unlockFailure(tc.err); got != tc.want {
+			t.Errorf("unlockFailure(%q)\n got %q\nwant %q", tc.err, got, tc.want)
 		}
 	}
 }

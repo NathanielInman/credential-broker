@@ -10,11 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"filippo.io/age"
+	"filippo.io/age/plugin"
 	"github.com/spf13/cobra"
 
 	"github.com/NathanielInman/credential-broker/internal/agenterr"
@@ -683,11 +685,67 @@ func durationChoices(ttl time.Duration) []int64 {
 
 func wrongPassphrase(err error) bool { return strings.Contains(err.Error(), "wrong passphrase") }
 
+// unlockFailure says why unlocking failed, in words for the human at the
+// window or the phone page. Plugins report failures as bare strings, which
+// reach here wrapped in file paths and plugin names; the agent still gets
+// the whole error.
 func unlockFailure(err error) string {
-	if wrongPassphrase(err) {
-		return "Wrong passphrase."
+	msg := err.Error()
+	has := func(subs ...string) bool {
+		for _, s := range subs {
+			if strings.Contains(msg, s) {
+				return true
+			}
+		}
+		return false
 	}
-	return "Could not unlock: " + err.Error() + "."
+	var notFound *plugin.NotFoundError
+	switch {
+	case wrongPassphrase(err):
+		return "Wrong passphrase."
+	case errors.As(err, &notFound):
+		return "Could not unlock: age-plugin-" + notFound.Name + " is not installed."
+	// age-plugin-yubikey's only word for a touch that never registered
+	// (too light, or too late) is that decrypting failed.
+	case has("Failed to decrypt YubiKey stanza"):
+		return "The YubiKey did not feel a touch in time. Hold your finger on it until it stops blinking."
+	case has("Could not find YubiKey", "Could not open YubiKey", "to be inserted"):
+		return "Could not reach the YubiKey. Check that it is plugged in."
+	case has("pcscd is not running"):
+		return "Could not reach the YubiKey: pcscd is not running."
+	}
+	return "Could not unlock: " + plainDetail(msg)
+}
+
+// unwrapPrefix and pluginPrefix are what wraps a plugin's own message:
+// the vault file it was unwrapping and the plugin's name.
+var (
+	unwrapPrefix = regexp.MustCompile(`^(unwrap|unlock identity from) (?:[A-Za-z]:)?[^:]+: `)
+	pluginPrefix = regexp.MustCompile(`^[\w.-]+ plugin: `)
+)
+
+// plainDetail is an unlock error with its paths and plugin names cut, one
+// sentence per underlying error.
+func plainDetail(msg string) string {
+	var parts []string
+	for _, line := range strings.Split(msg, "\n") {
+		line = unwrapPrefix.ReplaceAllString(strings.TrimSpace(line), "")
+		line = pluginPrefix.ReplaceAllString(line, "")
+		line = strings.TrimRight(line, ". ")
+		if line == "" {
+			continue
+		}
+		if c := line[0]; 'a' <= c && c <= 'z' {
+			line = string(c-'a'+'A') + line[1:]
+		}
+		if !slices.Contains(parts, line) {
+			parts = append(parts, line)
+		}
+	}
+	if len(parts) == 0 {
+		return "unknown error."
+	}
+	return strings.Join(parts, ". ") + "."
 }
 
 func finishText(err error) string {
