@@ -1,4 +1,17 @@
-# Credential Broker
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Lamproom/brand/main/lockups/credential-broker-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Lamproom/brand/main/lockups/credential-broker-light.svg">
+    <img alt="Signal Box - Credential Broker" src="https://raw.githubusercontent.com/Lamproom/brand/main/lockups/credential-broker-dark.svg" height="64">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Lamproom/credential-broker/actions/workflows/ci.yml"><img src="https://github.com/Lamproom/credential-broker/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/Lamproom/credential-broker/releases/latest"><img src="https://img.shields.io/github/v/release/Lamproom/credential-broker?color=88c0d0&amp;label=release" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Linux%20%C2%B7%20macOS%20%C2%B7%20Windows%20%C2%B7%20Android-a3be8c" alt="Linux, macOS, Windows and Android">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b48ead" alt="MIT license"></a>
+</p>
 
 <p align="center">
   <img src="./artwork/hero.svg" width="100%" alt="A Hyprland desktop under a floating waybar. An agent in T3 Code runs broker exec --request for CLOUDFLARE_API_TOKEN, broker's request window asks for a YubiKey touch while the Signal Box lamp in the bar turns to an amber key, and the deploy runs with the token redacted from its output. The lamp fills, and its count climbs to 7 as other grants arrive. A click on it springs the Signal Box panel out: three live grants with their time left, a look at the Register tab with the day's grants and runs, then Revoke all, and the lamp goes dim.">
