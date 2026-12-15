@@ -24,9 +24,11 @@ on:
 permissions:
   contents: read
 
+# A pull request's new push replaces its old run. On master every commit's run
+# finishes so a superseded push never cancels master and turns the CI badge red.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
