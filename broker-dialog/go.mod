@@ -1,4 +1,4 @@
-module github.com/NathanielInman/credential-broker/broker-dialog
+module github.com/Lamproom/credential-broker/broker-dialog
 
 go 1.27.5
 

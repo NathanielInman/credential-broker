@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/NathanielInman/credential-broker/internal/audit"
-	"github.com/NathanielInman/credential-broker/internal/vault"
+	"github.com/Lamproom/credential-broker/internal/audit"
+	"github.com/Lamproom/credential-broker/internal/vault"
 )
 
 // Input is everything a Snapshot is worked out from. The caller gathers

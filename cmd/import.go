@@ -12,10 +12,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/NathanielInman/credential-broker/internal/agenterr"
-	"github.com/NathanielInman/credential-broker/internal/audit"
-	"github.com/NathanielInman/credential-broker/internal/envfile"
-	"github.com/NathanielInman/credential-broker/internal/vault"
+	"github.com/Lamproom/credential-broker/internal/agenterr"
+	"github.com/Lamproom/credential-broker/internal/audit"
+	"github.com/Lamproom/credential-broker/internal/envfile"
+	"github.com/Lamproom/credential-broker/internal/vault"
 )
 
 // maxEnvFile is the largest file import reads. Shell env files are tiny;

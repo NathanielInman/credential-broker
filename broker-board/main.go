@@ -24,7 +24,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/NathanielInman/credential-broker/broker-board/outside"
+	"github.com/Lamproom/credential-broker/broker-board/outside"
 )
 
 //go:embed ui.html

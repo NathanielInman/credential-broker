@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/NathanielInman/credential-broker/internal/plain"
-	"github.com/NathanielInman/credential-broker/internal/vault"
+	"github.com/Lamproom/credential-broker/internal/plain"
+	"github.com/Lamproom/credential-broker/internal/vault"
 )
 
 // lsEntry is one secret in ls output. Never values.

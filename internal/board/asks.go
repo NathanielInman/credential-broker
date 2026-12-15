@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/NathanielInman/credential-broker/internal/paths"
+	"github.com/Lamproom/credential-broker/internal/paths"
 )
 
 // Ask is a request open right now: the approver writes one while its

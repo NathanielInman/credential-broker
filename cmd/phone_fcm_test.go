@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/NathanielInman/credential-broker/internal/config"
-	"github.com/NathanielInman/credential-broker/internal/fcm"
-	"github.com/NathanielInman/credential-broker/internal/paths"
+	"github.com/Lamproom/credential-broker/internal/config"
+	"github.com/Lamproom/credential-broker/internal/fcm"
+	"github.com/Lamproom/credential-broker/internal/paths"
 )
 
 // fcmServer is Google's token endpoint and FCM in one, handing out any

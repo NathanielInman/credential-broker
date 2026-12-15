@@ -15,8 +15,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/NathanielInman/credential-broker/internal/paths"
-	"github.com/NathanielInman/credential-broker/internal/procinfo"
+	"github.com/Lamproom/credential-broker/internal/paths"
+	"github.com/Lamproom/credential-broker/internal/procinfo"
 )
 
 type Action string

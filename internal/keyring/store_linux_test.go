@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/NathanielInman/credential-broker/internal/keyring/keyringtest"
-	"github.com/NathanielInman/credential-broker/internal/paths"
+	"github.com/Lamproom/credential-broker/internal/keyring/keyringtest"
+	"github.com/Lamproom/credential-broker/internal/paths"
 )
 
 // testStore is an isolated kernel keyring with a fresh grant agent beside

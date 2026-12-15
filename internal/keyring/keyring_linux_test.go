@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/NathanielInman/credential-broker/internal/keyring/keyringtest"
+	"github.com/Lamproom/credential-broker/internal/keyring/keyringtest"
 )
 
 // envHelper makes the test binary act as another process: "read NAME",

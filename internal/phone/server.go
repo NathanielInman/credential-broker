@@ -41,8 +41,8 @@ import (
 
 	"filippo.io/age"
 
-	"github.com/NathanielInman/credential-broker/internal/approval"
-	"github.com/NathanielInman/credential-broker/internal/config"
+	"github.com/Lamproom/credential-broker/internal/approval"
+	"github.com/Lamproom/credential-broker/internal/config"
 )
 
 //go:embed assets

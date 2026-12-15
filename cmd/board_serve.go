@@ -16,8 +16,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/NathanielInman/credential-broker/internal/board"
-	"github.com/NathanielInman/credential-broker/internal/paths"
+	"github.com/Lamproom/credential-broker/internal/board"
+	"github.com/Lamproom/credential-broker/internal/paths"
 )
 
 func newBoardServeCmd() *cobra.Command {

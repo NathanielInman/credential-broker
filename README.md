@@ -192,7 +192,7 @@ Notifications come through Firebase Cloud Messaging. FCM is free and needs no bi
 
 broker copies the key next to its config (0600), so you can delete the download. The APK has no Firebase project built in: the app gets the project's public settings when it enrolls.
 
-Download `broker_*_android.apk` from [Releases](https://github.com/NathanielInman/credential-broker/releases/latest) on the phone and open it. Android asks once to allow installs from your browser. Every release is signed with the same key, so the next APK installs over this one and keeps the enrollment. The app and broker on the PC need to be from 2.7.0 or later together: that's when answers started naming their request. Then run `broker phone enroll --name phone` and scan the QR code from the app instead of opening the link in Chrome. The app makes its own credential on the key, which takes two touches, then you press Enter and touch the vault's key on the PC like the page flow. A credential made through Chrome gives a different answer without the PIN, so a phone enrolled through the page needs `broker phone rm` and a fresh enrollment.
+Download `broker_*_android.apk` from [Releases](https://github.com/Lamproom/credential-broker/releases/latest) on the phone and open it. Android asks once to allow installs from your browser. Every release is signed with the same key, so the next APK installs over this one and keeps the enrollment. The app and broker on the PC need to be from 2.7.0 or later together: that's when answers started naming their request. Then run `broker phone enroll --name phone` and scan the QR code from the app instead of opening the link in Chrome. The app makes its own credential on the key, which takes two touches, then you press Enter and touch the vault's key on the PC like the page flow. A credential made through Chrome gives a different answer without the PIN, so a phone enrolled through the page needs `broker phone rm` and a fresh enrollment.
 
 You can also build it yourself with `./gradlew assembleRelease` in `android/`. That APK is signed with your key (see `app/build.gradle.kts`), so switching between it and the release one means uninstalling and enrolling again.
 
@@ -204,7 +204,7 @@ Every failure an agent can hit has a stable `error` code. The full table is in t
 
 Linux, macOS, or Windows (see [Platforms](#platforms)). The stock `age` CLI is optional but worth having for [recovery](#recovering-without-broker).
 
-Download the archive for your platform from [Releases](https://github.com/NathanielInman/credential-broker/releases/latest) and put `broker` and `broker-dialog` together on your `PATH` (`~/.local/bin` works). The Linux archive also has `broker-board`, the [Signal Box](#signal-box) panel; it goes beside them too, and needs GTK 4, WebKitGTK 6 and gtk4-layer-shell (Debian 13, Ubuntu 25.04, or newer). The Android app is there too, as an APK (see [The Android app](#the-android-app)). `SHA256SUMS` has the checksums, and `gh attestation verify FILE --repo NathanielInman/credential-broker` checks that a file came from this repo's release workflow. The Linux builds need GTK 3 and WebKitGTK 4.1 installed; the macOS build is universal and already signed with the hardened runtime. A browser download on macOS is quarantined and Gatekeeper refuses it, so clear that once:
+Download the archive for your platform from [Releases](https://github.com/Lamproom/credential-broker/releases/latest) and put `broker` and `broker-dialog` together on your `PATH` (`~/.local/bin` works). The Linux archive also has `broker-board`, the [Signal Box](#signal-box) panel; it goes beside them too, and needs GTK 4, WebKitGTK 6 and gtk4-layer-shell (Debian 13, Ubuntu 25.04, or newer). The Android app is there too, as an APK (see [The Android app](#the-android-app)). `SHA256SUMS` has the checksums, and `gh attestation verify FILE --repo Lamproom/credential-broker` checks that a file came from this repo's release workflow. The Linux builds need GTK 3 and WebKitGTK 4.1 installed; the macOS build is universal and already signed with the hardened runtime. A browser download on macOS is quarantined and Gatekeeper refuses it, so clear that once:
 
 ```sh
 xattr -d com.apple.quarantine broker broker-dialog
@@ -213,7 +213,7 @@ xattr -d com.apple.quarantine broker broker-dialog
 Or build from source with Go:
 
 ```sh
-git clone https://github.com/NathanielInman/credential-broker
+git clone https://github.com/Lamproom/credential-broker
 cd credential-broker
 go build -o ~/.local/bin/broker .
 (cd broker-dialog && go build -o ~/.local/bin/broker-dialog .)
@@ -512,7 +512,7 @@ It needs `broker-board` beside `broker`, with GTK 4, WebKitGTK 6 and `gtk4-layer
 
 Use full paths (`~/.local/bin/broker` for a build from source): a waybar started by systemd usually doesn't have `~/.local/bin` on its `PATH`. The default glyphs are Nerd Font icons; set `bar.glyphs = "unicode"` if your bar font doesn't have them. `broker board --json` prints everything the panel shows, for scripts.
 
-The panel wears the look every [bar-anchor](https://github.com/NathanielInman/bar-anchor) drawer shares (its colors, shapes and opening), and takes their font from `window.drawer` in `~/.config/bar-anchor/style.css`, so it matches Switchyard, Roundhouse and the rest rather than the bar. `~/.config/broker/board.css` goes on top of that. Everything else lives in `~/.config/broker/board.toml`, and an empty or missing file is a working setup:
+The panel wears the look every [bar-anchor](https://github.com/Lamproom/bar-anchor) drawer shares (its colors, shapes and opening), and takes their font from `window.drawer` in `~/.config/bar-anchor/style.css`, so it matches Switchyard, Roundhouse and the rest rather than the bar. `~/.config/broker/board.css` goes on top of that. Everything else lives in `~/.config/broker/board.toml`, and an empty or missing file is a working setup:
 
 ```toml
 [bar]
@@ -551,7 +551,7 @@ secrets = ["CLOUDFLARE_*"]
 for = "2h"
 ```
 
-Opening any drawer in the bar closes whichever one was open, Signal Box included: every app keeps to [bar-anchor](https://github.com/NathanielInman/bar-anchor)'s one-drawer rule, which Signal Box speaks from Go.
+Opening any drawer in the bar closes whichever one was open, Signal Box included: every app keeps to [bar-anchor](https://github.com/Lamproom/bar-anchor)'s one-drawer rule, which Signal Box speaks from Go.
 
 Signal Box runs on Linux with Wayland for now. A macOS menu bar extra and a Windows tray flyout are planned; `broker board --json` works everywhere today.
 

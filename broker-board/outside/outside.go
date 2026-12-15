@@ -1,6 +1,6 @@
 // Package outside closes the Signal Box panel on a press outside it, on any
 // monitor, and lets that press land where it was aimed. It is bar-anchor's
-// outside module (github.com/NathanielInman/bar-anchor, v0.3.2) in Go.
+// outside module (github.com/Lamproom/bar-anchor, v0.3.2) in Go.
 //
 // The panel's window covers its monitor so the page can draw and animate the
 // panel anywhere on it, and holds the keyboard while open, so keys work

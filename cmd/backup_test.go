@@ -13,7 +13,7 @@ import (
 	"filippo.io/age"
 	"github.com/spf13/cobra"
 
-	"github.com/NathanielInman/credential-broker/internal/diceware"
+	"github.com/Lamproom/credential-broker/internal/diceware"
 )
 
 const testPassphrase = "a long enough test passphrase"

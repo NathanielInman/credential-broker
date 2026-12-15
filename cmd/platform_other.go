@@ -6,7 +6,7 @@ import (
 	"errors"
 	"runtime"
 
-	"github.com/NathanielInman/credential-broker/internal/agenterr"
+	"github.com/Lamproom/credential-broker/internal/agenterr"
 )
 
 func checkPlatform() error {

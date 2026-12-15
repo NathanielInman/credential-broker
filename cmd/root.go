@@ -9,10 +9,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/NathanielInman/credential-broker/internal/agenterr"
-	"github.com/NathanielInman/credential-broker/internal/keyring"
-	"github.com/NathanielInman/credential-broker/internal/paths"
-	"github.com/NathanielInman/credential-broker/internal/vault"
+	"github.com/Lamproom/credential-broker/internal/agenterr"
+	"github.com/Lamproom/credential-broker/internal/keyring"
+	"github.com/Lamproom/credential-broker/internal/paths"
+	"github.com/Lamproom/credential-broker/internal/vault"
 )
 
 const (

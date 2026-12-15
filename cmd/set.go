@@ -9,9 +9,9 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"github.com/NathanielInman/credential-broker/internal/agenterr"
-	"github.com/NathanielInman/credential-broker/internal/audit"
-	"github.com/NathanielInman/credential-broker/internal/vault"
+	"github.com/Lamproom/credential-broker/internal/agenterr"
+	"github.com/Lamproom/credential-broker/internal/audit"
+	"github.com/Lamproom/credential-broker/internal/vault"
 )
 
 func newSetCmd() *cobra.Command {

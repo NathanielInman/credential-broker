@@ -4,8 +4,8 @@ import (
 	"filippo.io/age"
 	"github.com/spf13/cobra"
 
-	"github.com/NathanielInman/credential-broker/internal/audit"
-	"github.com/NathanielInman/credential-broker/internal/vault"
+	"github.com/Lamproom/credential-broker/internal/audit"
+	"github.com/Lamproom/credential-broker/internal/vault"
 )
 
 func newGetCmd() *cobra.Command {

@@ -29,7 +29,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/NathanielInman/credential-broker/internal/config"
+	"github.com/Lamproom/credential-broker/internal/config"
 )
 
 // ErrGone means FCM no longer knows the app's token: the app was

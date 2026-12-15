@@ -14,7 +14,7 @@ import (
 )
 
 // Mouse presses anywhere on screen, without taking them: bar-anchor's press
-// module (github.com/NathanielInman/bar-anchor, v0.3.2) in Go, with the same
+// module (github.com/Lamproom/bar-anchor, v0.3.2) in Go, with the same
 // names in Hyprland. While the panel is open the mouse buttons are bound to
 // a non-consuming event, which comes back on Hyprland's event socket. sway
 // and niri have no such event.

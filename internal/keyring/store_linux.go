@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/NathanielInman/credential-broker/internal/paths"
+	"github.com/Lamproom/credential-broker/internal/paths"
 )
 
 // Keyring is where Linux grants live: the kernel user keyring first, and

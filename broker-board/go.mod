@@ -1,3 +1,3 @@
-module github.com/NathanielInman/credential-broker/broker-board
+module github.com/Lamproom/credential-broker/broker-board
 
 go 1.27.5

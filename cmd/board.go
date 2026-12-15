@@ -17,11 +17,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/NathanielInman/credential-broker/internal/agenterr"
-	"github.com/NathanielInman/credential-broker/internal/audit"
-	"github.com/NathanielInman/credential-broker/internal/board"
-	"github.com/NathanielInman/credential-broker/internal/paths"
-	"github.com/NathanielInman/credential-broker/internal/vault"
+	"github.com/Lamproom/credential-broker/internal/agenterr"
+	"github.com/Lamproom/credential-broker/internal/audit"
+	"github.com/Lamproom/credential-broker/internal/board"
+	"github.com/Lamproom/credential-broker/internal/paths"
+	"github.com/Lamproom/credential-broker/internal/vault"
 )
 
 // boardTabs are the panel's tabs, for --tab.

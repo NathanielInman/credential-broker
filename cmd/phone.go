@@ -25,14 +25,14 @@ import (
 	"golang.org/x/term"
 	"rsc.io/qr"
 
-	"github.com/NathanielInman/credential-broker/internal/agenterr"
-	"github.com/NathanielInman/credential-broker/internal/audit"
-	"github.com/NathanielInman/credential-broker/internal/config"
-	"github.com/NathanielInman/credential-broker/internal/fcm"
-	"github.com/NathanielInman/credential-broker/internal/paths"
-	"github.com/NathanielInman/credential-broker/internal/phone"
-	"github.com/NathanielInman/credential-broker/internal/vault"
-	"github.com/NathanielInman/credential-broker/internal/webpush"
+	"github.com/Lamproom/credential-broker/internal/agenterr"
+	"github.com/Lamproom/credential-broker/internal/audit"
+	"github.com/Lamproom/credential-broker/internal/config"
+	"github.com/Lamproom/credential-broker/internal/fcm"
+	"github.com/Lamproom/credential-broker/internal/paths"
+	"github.com/Lamproom/credential-broker/internal/phone"
+	"github.com/Lamproom/credential-broker/internal/vault"
+	"github.com/Lamproom/credential-broker/internal/webpush"
 )
 
 // enrollTimeout is how long enroll waits for the phone.

@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"unsafe"
 
-	"github.com/NathanielInman/credential-broker/broker-board/outside"
+	"github.com/Lamproom/credential-broker/broker-board/outside"
 )
 
 func platformInit() {

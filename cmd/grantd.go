@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/NathanielInman/credential-broker/internal/keyring"
-	"github.com/NathanielInman/credential-broker/internal/paths"
+	"github.com/Lamproom/credential-broker/internal/keyring"
+	"github.com/Lamproom/credential-broker/internal/paths"
 )
 
 // grantdIdle is how long the grant agent stays up holding no grants.

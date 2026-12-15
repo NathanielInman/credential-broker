@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/NathanielInman/credential-broker/internal/keyring"
+	"github.com/Lamproom/credential-broker/internal/keyring"
 )
 
 func TestGet(t *testing.T) {

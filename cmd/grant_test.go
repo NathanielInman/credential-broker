@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/NathanielInman/credential-broker/internal/keyring"
-	"github.com/NathanielInman/credential-broker/internal/keyring/keyringtest"
-	"github.com/NathanielInman/credential-broker/internal/paths"
+	"github.com/Lamproom/credential-broker/internal/keyring"
+	"github.com/Lamproom/credential-broker/internal/keyring/keyringtest"
+	"github.com/Lamproom/credential-broker/internal/paths"
 )
 
 // envBroker makes the test binary run broker itself, as a separate process.

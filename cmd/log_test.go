@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/NathanielInman/credential-broker/internal/audit"
-	"github.com/NathanielInman/credential-broker/internal/procinfo"
+	"github.com/Lamproom/credential-broker/internal/audit"
+	"github.com/Lamproom/credential-broker/internal/procinfo"
 )
 
 // auditLog returns the entries broker log --json prints.

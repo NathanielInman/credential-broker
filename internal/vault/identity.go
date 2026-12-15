@@ -14,7 +14,7 @@ import (
 	"filippo.io/age/armor"
 	"filippo.io/age/plugin"
 
-	"github.com/NathanielInman/credential-broker/internal/config"
+	"github.com/Lamproom/credential-broker/internal/config"
 )
 
 // maxIdentityFile bounds how much of an --identity file is read.

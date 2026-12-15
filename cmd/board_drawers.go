@@ -16,7 +16,7 @@ import (
 )
 
 // One drawer open at a time across the waybar apps, the protocol of
-// bar-anchor's drawers module (github.com/NathanielInman/bar-anchor): each
+// bar-anchor's drawers module (github.com/Lamproom/bar-anchor): each
 // drawer listens on <name>.sock in $XDG_RUNTIME_DIR/bar-anchor/drawers, and
 // a drawer that opens writes "hide\n" to every other socket there, then
 // "opened <ns>\n" with the time it opened: of two that open at the same

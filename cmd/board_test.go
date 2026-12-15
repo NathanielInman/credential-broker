@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/NathanielInman/credential-broker/internal/board"
-	"github.com/NathanielInman/credential-broker/internal/paths"
+	"github.com/Lamproom/credential-broker/internal/board"
+	"github.com/Lamproom/credential-broker/internal/paths"
 )
 
 func barOnce(t *testing.T) board.BarOutput {

@@ -20,12 +20,12 @@ import (
 	"filippo.io/age"
 	"filippo.io/age/plugin"
 
-	"github.com/NathanielInman/credential-broker/internal/approval"
-	"github.com/NathanielInman/credential-broker/internal/audit"
-	"github.com/NathanielInman/credential-broker/internal/config"
-	"github.com/NathanielInman/credential-broker/internal/keyring/keyringtest"
-	"github.com/NathanielInman/credential-broker/internal/paths"
-	"github.com/NathanielInman/credential-broker/internal/vault"
+	"github.com/Lamproom/credential-broker/internal/approval"
+	"github.com/Lamproom/credential-broker/internal/audit"
+	"github.com/Lamproom/credential-broker/internal/config"
+	"github.com/Lamproom/credential-broker/internal/keyring/keyringtest"
+	"github.com/Lamproom/credential-broker/internal/paths"
+	"github.com/Lamproom/credential-broker/internal/vault"
 )
 
 const (

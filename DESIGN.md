@@ -19,7 +19,7 @@ active grant.
 
 ## Binary and platform
 
-- Binary name `broker`, Go, module `github.com/NathanielInman/credential-broker`.
+- Binary name `broker`, Go, module `github.com/Lamproom/credential-broker`.
 - Linux, macOS, and Windows. Other GOOS builds compile but every command
   returns "unsupported platform". The platform seams are `internal/keyring` (kernel
   keyring, or the grant agent), `internal/procinfo` (who asked: `/proc`, or
@@ -339,7 +339,7 @@ Pieces:
 
 A click outside the panel, on any monitor, closes it and lands where it was
 aimed, and the keyboard follows (`broker-board/outside`, the outside module
-of [bar-anchor](https://github.com/NathanielInman/bar-anchor) 0.3.2 in Go):
+of [bar-anchor](https://github.com/Lamproom/bar-anchor) 0.3.2 in Go):
 
 - The surface takes the pointer on the panel only. The page reports the
   rectangles of everything marked `data-takes-clicks` (`placed`: on layout,

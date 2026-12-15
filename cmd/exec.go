@@ -12,12 +12,12 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"github.com/NathanielInman/credential-broker/internal/agenterr"
-	"github.com/NathanielInman/credential-broker/internal/audit"
-	"github.com/NathanielInman/credential-broker/internal/keyring"
-	"github.com/NathanielInman/credential-broker/internal/proc"
-	"github.com/NathanielInman/credential-broker/internal/redact"
-	"github.com/NathanielInman/credential-broker/internal/vault"
+	"github.com/Lamproom/credential-broker/internal/agenterr"
+	"github.com/Lamproom/credential-broker/internal/audit"
+	"github.com/Lamproom/credential-broker/internal/keyring"
+	"github.com/Lamproom/credential-broker/internal/proc"
+	"github.com/Lamproom/credential-broker/internal/redact"
+	"github.com/Lamproom/credential-broker/internal/vault"
 )
 
 func newExecCmd() *cobra.Command {

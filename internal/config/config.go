@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/NathanielInman/credential-broker/internal/paths"
+	"github.com/Lamproom/credential-broker/internal/paths"
 )
 
 // DefaultGrant is the grant duration init writes to a new config.

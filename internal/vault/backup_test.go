@@ -12,9 +12,9 @@ import (
 
 	"filippo.io/age"
 
-	"github.com/NathanielInman/credential-broker/internal/agenterr"
-	"github.com/NathanielInman/credential-broker/internal/config"
-	"github.com/NathanielInman/credential-broker/internal/paths"
+	"github.com/Lamproom/credential-broker/internal/agenterr"
+	"github.com/Lamproom/credential-broker/internal/config"
+	"github.com/Lamproom/credential-broker/internal/paths"
 )
 
 const testPassphrase = "correct horse battery staple"

@@ -1,4 +1,4 @@
-module github.com/NathanielInman/credential-broker
+module github.com/Lamproom/credential-broker
 
 go 1.27.5
 

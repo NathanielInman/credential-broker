@@ -3,7 +3,7 @@
 package keyring
 
 import (
-	"github.com/NathanielInman/credential-broker/internal/paths"
+	"github.com/Lamproom/credential-broker/internal/paths"
 )
 
 // Keyring is the grant agent: macOS and Windows have no kernel keyring, so

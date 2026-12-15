@@ -12,8 +12,8 @@ import (
 
 	"filippo.io/age"
 
-	"github.com/NathanielInman/credential-broker/internal/config"
-	"github.com/NathanielInman/credential-broker/internal/phone/phonetest"
+	"github.com/Lamproom/credential-broker/internal/config"
+	"github.com/Lamproom/credential-broker/internal/phone/phonetest"
 )
 
 func prf(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }
