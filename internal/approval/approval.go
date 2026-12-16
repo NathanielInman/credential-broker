@@ -71,6 +71,8 @@ type Request struct {
 	// Device is the age plugin a touch goes to: "yubikey", "se" (Touch ID).
 	Device string `json:"device,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// All is set when Secrets is every private secret in the vault.
+	All bool `json:"all,omitempty"`
 }
 
 // Message is one line from broker to the window.

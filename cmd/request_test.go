@@ -277,6 +277,23 @@ func TestRequestShorterDuration(t *testing.T) {
 	}
 }
 
+// A request for every private secret says so, so the window can warn that
+// it opens the whole vault; one for some of them doesn't.
+func TestRequestAll(t *testing.T) {
+	grantVault(t)
+	log := useWindow(t, "approve")
+	mustRun(t, "request", "API_TOKEN", "API_USER")
+	if req, _ := shown(t, log); req.All {
+		t.Fatalf("one of two private secrets marked all: %+v", req)
+	}
+	mustRun(t, "revoke", "--all")
+	log = useWindow(t, "approve")
+	mustRun(t, "request", "API_TOKEN", "DB_PASS", "API_USER")
+	if req, _ := shown(t, log); !req.All || len(req.Secrets) != 2 {
+		t.Fatalf("every private secret not marked all: %+v", req)
+	}
+}
+
 func TestRequestTimeout(t *testing.T) {
 	grantVault(t)
 	log := useWindow(t, "wait")

@@ -38,6 +38,17 @@
   .secret { display: flex; justify-content: space-between; gap: 12px; align-items: baseline;
     background: var(--panel); border-radius: 8px; padding: 7px 10px; margin-bottom: 4px; }
   .secret .desc { color: var(--muted); font-size: 12px; text-align: right; }
+  /* A long list folds into one line; shown, it scrolls in its own box with
+     a scrollbar you can see, so the window never needs to. */
+  .fold { background: var(--panel); border-radius: 8px; padding: 8px 10px; display: flex; gap: 10px; align-items: center; }
+  .fold .names { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .fold button { flex: none; padding: 4px 10px; font-size: 12px; }
+  .scroll { max-height: 236px; overflow-y: auto; margin-top: 4px; padding-right: 4px; }
+  .scroll::-webkit-scrollbar { width: 8px; }
+  .scroll::-webkit-scrollbar-track { background: var(--panel); border-radius: 4px; }
+  .scroll::-webkit-scrollbar-thumb { background: var(--faint); border-radius: 4px; }
+  .open { margin-top: 14px; background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 8px; padding: 8px 10px; font-size: 12px; }
+  .open b { color: var(--warn-fg); display: block; font-size: 13px; margin-bottom: 2px; }
   .tag { font-size: 11px; color: var(--claim-fg); background: var(--claim-bg); border-radius: 4px; padding: 1px 5px; margin-left: 6px; }
   .changed { margin-top: 8px; background: var(--panel); border-left: 3px solid var(--primary);
     border-radius: 6px; padding: 8px 10px; font-size: 12px; overflow-wrap: anywhere; }
@@ -81,8 +92,10 @@
   button:disabled { opacity: .5; cursor: default; }
   .status { color: var(--muted); font-size: 12px; margin-top: 8px; min-height: 1em; }
   .status.err { color: var(--warn-fg); }
-  footer { display: flex; justify-content: flex-end; gap: 8px; margin: 10px -22px -18px; padding: 6px 22px 18px;
-    position: sticky; bottom: 0; background: var(--bg); }
+  /* What approving takes, and Deny, stay on screen however long the rest
+     gets. */
+  .dock { position: sticky; bottom: 0; background: var(--bg); margin: 0 -22px -18px; padding: 0 22px 18px; }
+  footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
   .result { display: flex; gap: 10px; align-items: center; font-size: 14px; font-weight: 600; }
   .result .mark { width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
     color: #fff; font-size: 13px; background: var(--ok); flex: none; }
@@ -103,7 +116,10 @@ const post = (msg) => {
   else if (window.brokerPost) window.brokerPost(line); // WebView2
   else console.log("post", line);
 };
-const state = { req: null, prompt: null, status: null, done: null, picked: 0, busy: false };
+const state = { req: null, prompt: null, status: null, done: null, picked: 0, busy: false, unfold: false };
+
+// FOLD is the most secrets listed one per row; a longer list folds.
+const FOLD = 6;
 
 function el(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -271,6 +287,31 @@ function grantLeft(s) {
   return human(Math.max(60, Math.round((Date.parse(s.expires) - Date.now()) / 60000) * 60)) + " left";
 }
 
+function secretRow(s) {
+  return el("div", { class: "secret" },
+    el("span", {}, el("span", { class: "mono" }, s.name), s.changed ? el("span", { class: "tag" }, "changed") : null,
+      s.expires ? el("span", { class: "tag" }, grantLeft(s)) : null),
+    s.description ? el("span", { class: "desc" }, s.description) : null);
+}
+
+// secretsView lists a few secrets one per row. A long list folds into one
+// line of names, except the ones that need a look (changed, or extending a
+// live grant), which keep their rows above it.
+function secretsView(secrets) {
+  if (secrets.length <= FOLD) return secrets.map(secretRow);
+  const odd = secrets.filter((s) => s.changed || s.expires);
+  const rest = secrets.filter((s) => !s.changed && !s.expires);
+  const shown = rest.slice(0, 4).map((s) => s.name).join(", ");
+  const more = rest.length - 4;
+  return [
+    ...odd.map(secretRow),
+    el("div", { class: "fold" },
+      el("span", { class: "names mono" }, (odd.length ? rest.length + " more: " : "") + shown + (more > 0 ? " and " + more + " more" : "")),
+      el("button", { onclick: () => { state.unfold = !state.unfold; render(); } }, state.unfold ? "Hide" : "Show all")),
+    state.unfold ? el("div", { class: "scroll" }, ...rest.map(secretRow)) : null,
+  ];
+}
+
 function list(names) {
   return names.length < 3 ? names.join(" and ") : names.slice(0, -1).join(", ") + ", and " + names[names.length - 1];
 }
@@ -313,21 +354,21 @@ function render() {
 
   const view = el("div", {},
     el("header", {}, el("div", { class: "icon" }, keySVG()),
-      el("div", {}, el("h1", {}, n === 1 ? "An agent wants to use a secret" : "An agent wants to use " + n + " secrets"),
+      el("div", {}, el("h1", {}, n === 1 ? "An agent wants to use a secret" :
+        r.all ? "An agent wants every private secret (" + n + ")" : "An agent wants to use " + n + " secrets"),
         el("div", { class: "sub", id: "sub" }, state.done ? "broker request" : "broker request · expires in " + left()))),
+    r.all ? el("div", { class: "open" }, el("b", {}, "This opens the whole vault"),
+      "Every agent on this machine can use every private secret until the grant ends. Revoking takes no touch.") : null,
     el("div", { class: "label" }, n === 1 ? "Secret" : "Secrets"),
-    ...r.secrets.map((s) => el("div", { class: "secret" },
-      el("span", {}, el("span", { class: "mono" }, s.name), s.changed ? el("span", { class: "tag" }, "changed") : null,
-        s.expires ? el("span", { class: "tag" }, grantLeft(s)) : null),
-      s.description ? el("span", { class: "desc" }, s.description) : null)),
+    ...secretsView(r.secrets),
     changedNote(r.secrets),
     extendNote(r.secrets),
     el("div", { class: "label" }, "Request"), grid,
     r.reason ? el("div", { class: "claim" }, el("div", { class: "who" }, "The agent says (unverified)"), el("div", { class: "long" }, r.reason), longNote(r.reason)) : null,
-    el("div", { class: "note" }, "While granted, any agent on this machine can use " + (n === 1 ? "it" : "them") + ", not just this one."),
+    r.all ? null : el("div", { class: "note" }, "While granted, any agent on this machine can use " + (n === 1 ? "it" : "them") + ", not just this one."),
     r.zone === "plain" ? el("div", { class: "warn" }, "This vault is in the plain zone: its key sits unprotected on disk.") : null,
-    action(),
-    state.done ? null : el("footer", {}, el("button", { onclick: deny }, "Deny")));
+    el("div", { class: "dock" }, action(),
+      state.done ? null : el("footer", {}, el("button", { onclick: deny }, "Deny"))));
   app.replaceChildren(view);
   // body is content-sized (height auto), so its border box is the height the
   // window wants. documentElement.scrollHeight would be floored at the

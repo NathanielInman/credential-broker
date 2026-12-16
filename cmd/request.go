@@ -517,6 +517,7 @@ func approve(req *requestFile, e *audit.Entry, stderr io.Writer) (requestResult,
 	for _, s := range secrets {
 		shown.Secrets = append(shown.Secrets, approval.Secret{Name: s.Name, Description: plain.Line(s.Description), Changed: s.Changed, Expires: s.Expires})
 	}
+	shown.All = len(secrets) > 1 && len(secrets) == countPrivate(v)
 	var remotes []approval.Remote
 	var phoneUnlocks <-chan phone.Unlock
 	if page != nil {
@@ -689,6 +690,22 @@ func durationChoices(configured []string, ttl time.Duration) []int64 {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// countPrivate is how many private secrets the vault holds, or -1 when it
+// can't be listed.
+func countPrivate(v *vault.Vault) int {
+	all, err := v.List()
+	if err != nil {
+		return -1
+	}
+	n := 0
+	for _, s := range all {
+		if s.Tier == vault.Private {
+			n++
+		}
+	}
+	return n
 }
 
 func wrongPassphrase(err error) bool { return strings.Contains(err.Error(), "wrong passphrase") }
