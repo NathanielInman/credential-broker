@@ -1,6 +1,6 @@
 # Maintainer: Nathaniel Inman <nate@theoestudio.com>
 pkgname=lamproom-credential-broker-bin
-pkgver=2.10.0
+pkgver=2.11.0
 pkgrel=1
 pkgdesc='Local secret store for AI agents: agents run commands with secrets without seeing them'
 arch=('x86_64' 'aarch64')
@@ -19,8 +19,8 @@ conflicts=('lamproom-credential-broker')
 options=('!debug' '!strip')
 source_x86_64=("$url/releases/download/v$pkgver/broker_${pkgver}_linux_amd64.tar.gz")
 source_aarch64=("$url/releases/download/v$pkgver/broker_${pkgver}_linux_arm64.tar.gz")
-sha256sums_x86_64=('b8a58bbaa618a53c05239bc0ffe09139f1c140c68e1a006f4eefcfee00873e17')
-sha256sums_aarch64=('78c12969cc6b940e11b0a7c5200ecd401991401ee35a8958edb934ad12cf37f6')
+sha256sums_x86_64=('cedb6eb4380e6be5352d53c526e3ead5c557b126851b433acaf694dde3d4a5a6')
+sha256sums_aarch64=('60f27c1cb35c9803e08dd2161508c760fd83557bd5abf0abd70c1140db57ff72')
 
 package() {
   local dir=broker_${pkgver}_linux_amd64
