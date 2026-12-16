@@ -59,7 +59,7 @@ key = "w"
 	if len(s.Grants) != 1 || s.Grants[0].Names[0] != "API_TOKEN" || s.Grants[0].Total != 3600 {
 		t.Fatalf("grants: %+v", s.Grants)
 	}
-	if len(s.Bundles) != 1 || strings.Join(s.Bundles[0].Names, ",") != "API_TOKEN,API_USER,DB_PASS" || s.Bundles[0].Live {
+	if len(s.Bundles) != 1 || strings.Join(s.Bundles[0].Names, ",") != "API_TOKEN,DB_PASS" || s.Bundles[0].Live {
 		t.Fatalf("bundles: %+v", s.Bundles)
 	}
 	if s.Vault.Total != 3 || s.Vault.Public != 1 {

@@ -243,9 +243,13 @@ func Build(in Input) Snapshot {
 	}
 	now := in.Now
 	s := Snapshot{Now: now, Host: in.Host, Zone: in.Zone, Device: in.Device}
+	// Bundles count only private secrets: public ones are never granted,
+	// so a bundle that matched one (CLOUDFLARE_*, or *) would never be live.
 	names := make([]string, 0, len(in.Secrets))
 	for _, sec := range in.Secrets {
-		names = append(names, sec.Name)
+		if sec.Tier == vault.Private {
+			names = append(names, sec.Name)
+		}
 	}
 	s.Grants = grantRows(in, names)
 	s.Asks = askRows(in)
