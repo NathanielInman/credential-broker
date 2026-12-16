@@ -91,7 +91,7 @@ jobs:
   board:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    container: debian:trixie
+    container: public.ecr.aws/docker/library/debian:trixie
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git gcc libc6-dev pkg-config libgtk-4-dev libwebkitgtk-6.0-dev libgtk4-layer-shell-dev
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
