@@ -45,8 +45,6 @@ const unlockAttempts = 3
 // maxReason is how much of an agent's reason is shown, in characters.
 const maxReason = 1000
 
-// requestChoices are the shorter grant durations the window offers.
-var requestChoices = []time.Duration{5 * time.Minute, 15 * time.Minute, time.Hour, 4 * time.Hour}
 
 // approverEnv is the environment the approver gets: enough to find the
 // vault, the desktop, and age plugins, and nothing else of the agent's.
@@ -506,7 +504,7 @@ func approve(req *requestFile, e *audit.Entry, stderr io.Writer) (requestResult,
 	// hides, reorders, or stands in for other text.
 	shown := approval.Request{
 		For:      req.For,
-		Choices:  durationChoices(ttl),
+		Choices:  durationChoices(v.Config().GrantChoices, ttl),
 		Deadline: req.Deadline,
 		Ancestry: plain.Lines(ancestry),
 		Cwd:      plain.Line(cwd),
@@ -671,12 +669,22 @@ func approveBy(cfg *config.Config) (by, device string) {
 	return "passphrase", ""
 }
 
-// durationChoices is ttl and the shorter standard durations.
-func durationChoices(ttl time.Duration) []int64 {
+// durationChoices is ttl and the configured durations (grant_choices, or
+// config.DefaultGrantChoices), longer ones included: the human may grant
+// for longer than the agent asked. Entries that don't parse, or that are
+// over maxGrant, are left out rather than failing the request.
+func durationChoices(configured []string, ttl time.Duration) []int64 {
+	if len(configured) == 0 {
+		configured = config.DefaultGrantChoices
+	}
 	out := []int64{int64(ttl / time.Second)}
-	for _, d := range requestChoices {
-		if d < ttl {
-			out = append(out, int64(d/time.Second))
+	for _, c := range configured {
+		d, err := time.ParseDuration(c)
+		if err != nil || d < time.Second || d > maxGrant {
+			continue
+		}
+		if s := int64(d / time.Second); !slices.Contains(out, s) {
+			out = append(out, s)
 		}
 	}
 	slices.Sort(out)

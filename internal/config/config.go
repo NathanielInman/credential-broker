@@ -13,12 +13,20 @@ import (
 // DefaultGrant is the grant duration init writes to a new config.
 const DefaultGrant = "1h"
 
+// DefaultGrantChoices are the durations the request window offers when the
+// config names none.
+var DefaultGrantChoices = []string{"5m", "15m", "1h", "2h", "6h", "12h", "24h"}
+
 // Config is everything broker needs that is not a secret. It holds the tier
 // recipients, so set can encrypt without unlocking anything.
 type Config struct {
 	// DefaultGrant is the duration grant uses without --for, as a Go
 	// duration string.
 	DefaultGrant string `json:"default_grant"`
+	// GrantChoices are the durations the request window offers beside the
+	// one asked for, as Go duration strings. Empty means
+	// DefaultGrantChoices.
+	GrantChoices []string `json:"grant_choices,omitempty"`
 	// PublicRecipient and PrivateRecipient are the age recipients of the
 	// two tier identities.
 	PublicRecipient  string `json:"public_recipient"`

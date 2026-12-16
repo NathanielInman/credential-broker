@@ -201,7 +201,7 @@ func TestRequestApproved(t *testing.T) {
 	if req.Reason != "deploy the dev box" || req.For != 1800 || req.Zone != "plain" || req.Approve != "click" {
 		t.Errorf("window showed %+v", req)
 	}
-	if want := []int64{300, 900, 1800}; !equalInts(req.Choices, want) {
+	if want := []int64{300, 900, 1800, 3600, 7200, 21600, 43200, 86400}; !equalInts(req.Choices, want) {
 		t.Errorf("choices %v, want %v", req.Choices, want)
 	}
 	// Windows shows no directory: reading another process's needs its PEB.
@@ -594,6 +594,22 @@ func TestUnlockFailure(t *testing.T) {
 	} {
 		if got := unlockFailure(tc.err); got != tc.want {
 			t.Errorf("unlockFailure(%q)\n got %q\nwant %q", tc.err, got, tc.want)
+		}
+	}
+}
+
+func TestDurationChoices(t *testing.T) {
+	for _, tc := range []struct {
+		configured []string
+		ttl        time.Duration
+		want       []int64
+	}{
+		{nil, time.Hour, []int64{300, 900, 3600, 7200, 21600, 43200, 86400}},
+		{[]string{"30m", "8h"}, time.Hour, []int64{1800, 3600, 28800}},
+		{[]string{"8h", "nope", "48h", "0s", "8h"}, 10 * time.Minute, []int64{600, 28800}},
+	} {
+		if got := durationChoices(tc.configured, tc.ttl); !equalInts(got, tc.want) {
+			t.Errorf("durationChoices(%v, %s) = %v, want %v", tc.configured, tc.ttl, got, tc.want)
 		}
 	}
 }

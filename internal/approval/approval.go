@@ -50,7 +50,7 @@ type Secret struct {
 type Request struct {
 	Secrets []Secret `json:"secrets"`
 	// For is the grant duration asked for, and Choices the durations the
-	// human may pick instead (For and shorter), both in seconds.
+	// human may pick instead (For among them), both in seconds.
 	For     int64   `json:"for"`
 	Choices []int64 `json:"choices"`
 	// Deadline is when the request gives up.
