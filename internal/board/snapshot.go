@@ -60,7 +60,7 @@ type Snapshot struct {
 }
 
 // Lamp is the bar icon's state. Level is one of quiet, live, ending,
-// night, asking, missed, locked.
+// night, open, asking, missed, locked.
 type Lamp struct {
 	Level   string  `json:"level"`
 	Count   int     `json:"count"`
@@ -177,6 +177,7 @@ type BundleRow struct {
 	For   int64    `json:"for"`
 	Key   string   `json:"key,omitempty"`
 	Live  bool     `json:"live"`
+	Alarm bool     `json:"alarm,omitempty"`
 }
 
 // knownAgents are the process names read as "who" in a process chain.
@@ -267,7 +268,7 @@ func Build(in Input) Snapshot {
 				live = false
 			}
 		}
-		s.Bundles = append(s.Bundles, BundleRow{Name: b.Name, Names: members, For: int64(b.For.D() / time.Second), Key: b.Key, Live: live})
+		s.Bundles = append(s.Bundles, BundleRow{Name: b.Name, Names: members, For: int64(b.For.D() / time.Second), Key: b.Key, Live: live, Alarm: b.Alarm})
 	}
 	s.Lamp = lamp(in, s)
 	// Empty lists, not null, for the page.
@@ -750,6 +751,11 @@ func lamp(in Input, s Snapshot) Lamp {
 		left := soon.Expires.Sub(now)
 		l.Frac = max(0.02, min(1, left.Seconds()/float64(soon.Total)))
 	}
+	open, openGrant := opened(s, live)
+	if openGrant != nil {
+		left := openGrant.Expires.Sub(now)
+		l.Frac = max(0.02, min(1, left.Seconds()/float64(openGrant.Total)))
+	}
 	liveLine := ""
 	if soon != nil {
 		liveLine = fmt.Sprintf("%s live in %s · %s ends in %s",
@@ -763,6 +769,13 @@ func lamp(in Input, s Snapshot) Lamp {
 		if len(s.Asks) > 1 {
 			l.Tooltip += fmt.Sprintf(" · %d more waiting", len(s.Asks)-1)
 		}
+	case open != nil:
+		l.Level = "open"
+		l.Tooltip = fmt.Sprintf("Wide open: the %s bundle is live", open.Name)
+		if openGrant != nil {
+			l.Tooltip += " · closes in " + Human(openGrant.Expires.Sub(now))
+		}
+		l.Tooltip += " · revoke to lock"
 	case len(s.Missed) > 0:
 		l.Level = "missed"
 		l.Tooltip = fmt.Sprintf("%s missed · click to grant or dismiss", plural(len(s.Missed), "ask"))
@@ -795,6 +808,43 @@ func lamp(in Input, s Snapshot) Lamp {
 		}
 	}
 	return l
+}
+
+// opened finds a live alarm bundle: one with more than half its members
+// live, so a secret added after the bundle was granted, or one granted
+// apart from it and ended, doesn't quietly turn the lamp back to normal.
+// The grant is the one holding most of its members: when it ends, the
+// bundle closes.
+func opened(s Snapshot, live []GrantRow) (*BundleRow, *GrantRow) {
+	for i, b := range s.Bundles {
+		if !b.Alarm {
+			continue
+		}
+		n := 0
+		for _, m := range b.Names {
+			if liveIn(live, m) {
+				n++
+			}
+		}
+		if 2*n <= len(b.Names) {
+			continue
+		}
+		var main *GrantRow
+		most := 0
+		for j, g := range live {
+			c := 0
+			for _, m := range g.Names {
+				if slices.Contains(b.Names, m) {
+					c++
+				}
+			}
+			if c > most {
+				main, most = &live[j], c
+			}
+		}
+		return &s.Bundles[i], main
+	}
+	return nil, nil
 }
 
 func ending(cfg *Config, now time.Time, g *GrantRow) bool {

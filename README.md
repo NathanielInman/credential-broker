@@ -496,6 +496,7 @@ The lamp is one glyph. Gray means nothing is granted. A pie that drains means so
 | `live` | Something is granted. |
 | `ending` | A grant an agent used in the last ten minutes ends within five. |
 | `night` | Something is still granted after `lock.night_after`. |
+| `open` | An `alarm` bundle is live: the vault is wide open (below). |
 | `asking` | A request window is open. |
 | `missed` | A request timed out and you haven't granted or dismissed it. |
 | `locked` | The screen lock revoked everything (with `lock.on_screen_lock = "revoke"`). |
@@ -562,7 +563,18 @@ key = "h"                    # press h on the Live tab
 name = "cloudflare"
 secrets = ["CLOUDFLARE_*"]
 for = "2h"
+
+[[bundle]]                   # break glass: every private secret, one touch
+name = "open"
+secrets = ["*"]
+for = "1h"
+key = "o"
+alarm = true                 # the lamp goes red while it's live
 ```
+
+A bundle counts only private secrets, since public ones never need a grant.
+
+**Wide open.** When agents have to move fast across everything (an incident, say), an `alarm` bundle of `*` grants the whole vault with one touch, and no agent has to ask again until it ends. While more than half of an alarm bundle is live, the lamp shows an open lock with class `open`, the panel's chip turns red, and the tooltip says when the window closes. Nothing about it is a mode: it's a grant like any other, so it ends on its own, and `R` in the panel or `broker revoke --all` (middle-click on the lamp, with the waybar module above) closes it at once without a touch. Secrets added while it's open aren't in it. Give it a short `for`: while it's live, anything running as you can read every private secret.
 
 Opening any drawer in the bar closes whichever one was open, Signal Box included: every app keeps to [bar-anchor](https://github.com/Lamproom/bar-anchor)'s one-drawer rule, which Signal Box speaks from Go.
 

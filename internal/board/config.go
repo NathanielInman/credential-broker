@@ -94,6 +94,9 @@ type Bundle struct {
 	For     Duration `toml:"for"`
 	// Key is the panel key that asks for the bundle.
 	Key string `toml:"key"`
+	// Alarm turns the lamp red (level open) while most of the bundle is
+	// live: for a bundle that opens the whole vault in an emergency.
+	Alarm bool `toml:"alarm"`
 }
 
 // Duration is a TOML duration string: Go's units plus d for days.

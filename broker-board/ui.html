@@ -52,9 +52,11 @@
   .chip.live { background: color-mix(in srgb, var(--frost) 14%, transparent); color: var(--frost); }
   .chip.ending, .chip.night, .chip.asking, .chip.missed { background: color-mix(in srgb, var(--caution) 14%, transparent); color: var(--caution); }
   .chip.locked { background: color-mix(in srgb, var(--violet) 15%, transparent); color: var(--violet); }
+  .chip.open { background: color-mix(in srgb, var(--stop) 16%, transparent); color: var(--stop); }
   header .name i.live { background: var(--frost); }
   header .name i.ending, header .name i.night, header .name i.asking, header .name i.missed { background: var(--caution); }
   header .name i.locked { background: var(--violet); }
+  header .name i.open { background: var(--stop); }
 
   nav { display: flex; gap: 2px; }
   nav button { flex: 1; background: transparent; border: 0; padding: 4px 10px; border-radius: 8px; color: var(--dim); cursor: pointer; white-space: nowrap;
@@ -500,6 +502,7 @@
     const text = {
       quiet: "nothing live", live: l.count + " live", ending: l.count + " live · ending",
       night: l.count + " live · late", asking: snap.asks.length + " asking", missed: snap.missed.length + " missed", locked: "locked",
+      open: l.count + " live · wide open",
     }[l.level] || l.level;
     c.className = "chip " + l.level;
     $("lamp").className = l.level;
@@ -561,8 +564,9 @@
       main.append(h("div", { class: "sect stag" }, h("span", {}, "Bundles"), h("span", {}, "one touch each")));
       for (const b of snap.bundles) {
         main.append(h("div", { class: "strip stag" },
-          h("span", { class: "grow" }, h("b", {}, b.name), " · " + b.names.length + " secrets for " + left(b.for * 1000), b.live ? h("span", { style: "color:var(--frost)" }, " · live") : ""),
-          h("button", { class: "btn" + (b.live ? "" : " go"), onclick: () => grantBundle(b) }, b.live ? "Renew" : "Grant", b.key ? h("kbd", {}, b.key) : null)));
+          h("span", { class: "grow" }, h("b", b.alarm ? { class: "bad" } : {}, b.name), " · " + b.names.length + " secrets for " + left(b.for * 1000),
+            b.live ? h("span", { style: "color:var(--" + (b.alarm ? "stop" : "frost") + ")" }, b.alarm ? " · wide open" : " · live") : ""),
+          h("button", { class: "btn" + (b.alarm ? " warn" : b.live ? "" : " go"), onclick: () => grantBundle(b) }, b.live ? "Renew" : "Grant", b.key ? h("kbd", {}, b.key) : null)));
       }
     }
   }

@@ -286,6 +286,58 @@ func TestBuild(t *testing.T) {
 	}
 }
 
+// An alarm bundle turns the lamp red while most of it is live, over a
+// missed ask, and counts only private secrets: the public one in the vault
+// would otherwise keep a "*" bundle from ever being live.
+func TestOpenLamp(t *testing.T) {
+	now := time.Date(2026, 12, 16, 15, 0, 0, 0, time.UTC)
+	secrets := []vault.Secret{
+		{Name: "A", Tier: vault.Private}, {Name: "B", Tier: vault.Private},
+		{Name: "C", Tier: vault.Private}, {Name: "PUB", Tier: vault.Public},
+	}
+	all := entry(now.Add(-20*time.Minute), audit.Request, true, "A", "B", "C")
+	all.For = "1h"
+	miss := entry(now.Add(-time.Hour), audit.Request, false, "Z")
+	miss.Error, miss.For = "request_timeout", "1h"
+	cfg := &Config{Bundle: []Bundle{{Name: "open", Secrets: []string{"*"}, Alarm: true}}}
+	cfg.Defaults()
+	in := Input{
+		Now: now, Secrets: secrets, Log: []audit.Entry{miss, all}, Config: cfg,
+		Grants: []GrantIn{
+			{Name: "A", Expires: now.Add(40 * time.Minute)},
+			{Name: "B", Expires: now.Add(40 * time.Minute)},
+			{Name: "C", Expires: now.Add(40 * time.Minute)},
+		},
+	}
+	s := Build(in)
+	if len(s.Bundles) != 1 || !s.Bundles[0].Live || len(s.Bundles[0].Names) != 3 || s.Grants[0].Bundle != "open" {
+		t.Fatalf("bundle: %+v grants %+v", s.Bundles, s.Grants)
+	}
+	if s.Lamp.Level != "open" || !strings.Contains(s.Lamp.Tooltip, "closes in 40m") || s.Lamp.Frac < 0.66 || s.Lamp.Frac > 0.67 {
+		t.Fatalf("lamp: %+v", s.Lamp)
+	}
+	if out := Bar(s.Lamp, cfg); out.Class != "open" || out.Text != nerdOpen+" 3" || out.Percentage != 67 {
+		t.Fatalf("bar: %+v", out)
+	}
+
+	// A secret added since: three of four is still open.
+	in.Secrets = append(in.Secrets, vault.Secret{Name: "D", Tier: vault.Private})
+	if s = Build(in); s.Lamp.Level != "open" {
+		t.Fatalf("mostly live: %+v", s.Lamp)
+	}
+	// Half is an ordinary grant.
+	in.Grants = in.Grants[:2]
+	if s = Build(in); s.Lamp.Level == "open" {
+		t.Fatalf("two of four: %+v", s.Lamp)
+	}
+	// Without the flag the same grant is just live.
+	in.Grants = []GrantIn{{Name: "A", Expires: now.Add(time.Hour)}, {Name: "B", Expires: now.Add(time.Hour)}, {Name: "C", Expires: now.Add(time.Hour)}}
+	cfg.Bundle[0].Alarm = false
+	if s = Build(in); s.Lamp.Level != "missed" {
+		t.Fatalf("no alarm: %+v", s.Lamp)
+	}
+}
+
 func TestNight(t *testing.T) {
 	c := &Config{Lock: LockConfig{NightAfter: "23:30"}}
 	c.Defaults()
