@@ -66,6 +66,7 @@ func newSetCmd() *cobra.Command {
 					}
 				}
 			}
+			noteCopies(c, []string{name})
 			return nil
 		},
 	}

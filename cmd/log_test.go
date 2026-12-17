@@ -442,7 +442,7 @@ func TestAuditLogUnwritable(t *testing.T) {
 	}
 
 	out, stderr, code := runStdin(t, "value-123", "set", "X", "--stdin")
-	if code != 0 || out != "stored X in the private tier\n" || !strings.HasPrefix(stderr, "broker: audit log not written: ") {
+	if code != 0 || out != "stored X in the private tier\n" || !strings.Contains(stderr, "broker: audit log not written: ") {
 		t.Fatalf("set: exit %d stdout %q stderr %q", code, out, stderr)
 	}
 	// Failures keep their JSON line, last on stderr.

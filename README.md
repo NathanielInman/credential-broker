@@ -128,6 +128,25 @@ $ broker exec DB_USER DB_PASS -- sh -c 'echo "user=$DB_USER pass=$DB_PASS"' | ca
 user=nate pass=[REDACTED:DB_PASS]
 ```
 
+### Copies outside the vault
+
+Some jobs run where broker can't reach, like a NAS that runs a nightly sync with nobody at a desk to approve a grant. The secret has to be copied there, and once it is, broker no longer controls it. What broker can do is remember where the copies are, so a rotated secret doesn't leave a stale one behind. Make the copy through `exec` and say where it goes:
+
+```console
+$ broker exec --copy-to rime:/mnt/Iceberg/yard-peer/secrets.env --reason "seed rime's nightly sync" \
+    CLOUDFLARE_D1_TOKEN -- sh -c 'printf "CLOUDFLARE_D1_TOKEN=%s\n" "$CLOUDFLARE_D1_TOKEN" | ssh rime "cat > /mnt/Iceberg/yard-peer/secrets.env"'
+```
+
+Broker doesn't copy anything itself; the command does. `--copy-to` (repeatable, any text) only records the destination in that exec's audit log line. `broker ls` lists each secret's copies with the day of the latest one, and `set`, `import --overwrite` and `restore` name them when the value changes:
+
+```console
+$ broker set CLOUDFLARE_D1_TOKEN
+stored CLOUDFLARE_D1_TOKEN in the private tier
+CLOUDFLARE_D1_TOKEN was also copied to rime:/mnt/Iceberg/yard-peer/secrets.env on 2026-12-16; update it there (broker forget-copy once it is gone)
+```
+
+Running the same `exec --copy-to` again updates the copy and its date. Once a copy is deleted, `broker forget-copy DEST [NAME...]` stops listing it. Copies count from the exec that handed the secrets out, whether or not the command worked, since broker can't tell if the copy landed.
+
 ### When there's no grant
 
 Agents never do auth. If a private secret isn't granted, plain `exec` refuses before running anything, exits 77, and prints one JSON line telling the agent exactly what to ask you for.
@@ -632,6 +651,7 @@ broker backup -o FILE                     # Write a passphrase-encrypted copy of
 broker bar [--once]                       # Signal Box's lamp for waybar, one JSON line per change
 broker board [--tab TAB] [--center]       # Open or close the Signal Box panel at the bar icon
              [--json]
+broker forget-copy DEST [NAME...]         # Stop listing a copy that exec --copy-to recorded
 broker get NAME                           # Print a secret (private needs a fresh touch)
 broker grant NAME... | --all              # Let exec use private secrets for a while (one touch)
              [--for DUR] [--force]
@@ -659,7 +679,8 @@ broker set NAME [--public|--private]      # Store a secret from a hidden prompt 
 ```sh
 broker exec NAME... -- CMD [ARGS...]      # Run CMD with secrets in its environment, redacting its output
             [--request [--reason TEXT]]   #   asking for missing grants in the request window first
-broker ls [--json]                        # List secrets, tiers, descriptions, and grants (never values)
+            [--copy-to DEST]...           #   recording that CMD copies them to DEST
+broker ls [--json]                        # List secrets, tiers, descriptions, grants, and copies (never values)
 broker request NAME... [--for DUR]        # Ask for grants in the request window and wait for an answer
                [--reason TEXT] [--timeout DUR]
 ```

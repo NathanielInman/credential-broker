@@ -33,6 +33,14 @@ Private values in the child's stdout and stderr come back as `[REDACTED:NAME]`. 
 
 Keep each value inside the exec'd process: run `broker exec` per command (not `export` into your shell), and keep values out of files, commits, logs, and chat. Redaction covers only the child's output streams, not files it writes. A private `broker get` needs a hardware touch and would print the value into your transcript; use `exec`.
 
+A task that has to put a secret somewhere outside the vault (a file on another machine, for a job that runs unattended there) does it through `exec` with `--copy-to DEST`, naming where it lands, so broker can tell the human about that copy when the secret is rotated. Broker does not copy anything; your command does, and DEST is any text that names the place, such as `rime:/mnt/Iceberg/yard-peer/secrets.env`:
+
+```sh
+broker exec --request --reason "seed rime's nightly sync" --copy-to rime:/mnt/Iceberg/yard-peer/secrets.env CLOUDFLARE_D1_TOKEN -- sh -c 'printf "CLOUDFLARE_D1_TOKEN=%s\n" "$CLOUDFLARE_D1_TOKEN" | ssh rime "cat > /mnt/Iceberg/yard-peer/secrets.env"'
+```
+
+`ls --json` lists each secret's recorded `copies` as `{"dest","at"}`. Dropping one from the list (`broker forget-copy`) is the human's.
+
 If a credential the task needs is missing from `ls`, ask the human to store it (`broker set NAME --desc "what it is for"`) rather than paste it to you.
 
 ## Results

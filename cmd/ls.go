@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Lamproom/credential-broker/internal/audit"
 	"github.com/Lamproom/credential-broker/internal/plain"
 	"github.com/Lamproom/credential-broker/internal/vault"
 )
@@ -20,13 +21,16 @@ type lsEntry struct {
 	// Changed means a grant is still in place, but its value changed in
 	// the vault since: exec refuses it, and a new grant is needed.
 	Changed bool `json:"changed,omitempty"`
+	// Copies are where exec --copy-to recorded copies of the secret, so
+	// a new value can go there too. Places only, never values.
+	Copies []audit.Copy `json:"copies,omitempty"`
 }
 
 func newLsCmd() *cobra.Command {
 	var asJSON bool
 	c := &cobra.Command{
 		Use:     "ls",
-		Short:   "List secrets, tiers, descriptions, and grants (never values)",
+		Short:   "List secrets, tiers, descriptions, grants, and copies (never values)",
 		GroupID: groupAgent,
 		Args:    usageArgs(cobra.NoArgs),
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -44,6 +48,10 @@ func newLsCmd() *cobra.Command {
 			if krErr != nil {
 				fmt.Fprintf(c.ErrOrStderr(), "grants not shown: %v\n", krErr)
 			}
+			copies, cpErr := recordedCopies()
+			if cpErr != nil {
+				fmt.Fprintf(c.ErrOrStderr(), "copies not shown: %v\n", cpErr)
+			}
 			entries := make([]lsEntry, 0, len(secrets))
 			for _, s := range secrets {
 				if s.BadMeta {
@@ -55,7 +63,7 @@ func newLsCmd() *cobra.Command {
 						return err
 					}
 				}
-				e := lsEntry{Secret: s, Granted: st.Live, Changed: st.Changed}
+				e := lsEntry{Secret: s, Granted: st.Live, Changed: st.Changed, Copies: copies[s.Name]}
 				if st.Live {
 					e.Expires = st.Expires
 				}
@@ -86,6 +94,16 @@ func newLsCmd() *cobra.Command {
 					grant = "changed"
 				}
 				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", e.Name, e.Tier, grant, plain.Line(e.Description))
+			}
+			if err := tw.Flush(); err != nil {
+				return err
+			}
+			header := "\nNAME\tCOPIED TO\tON\n"
+			for _, e := range entries {
+				for _, cp := range e.Copies {
+					fmt.Fprintf(tw, "%s%s\t%s\t%s\n", header, e.Name, plain.Line(cp.Dest), cp.At.Local().Format(time.DateOnly))
+					header = ""
+				}
 			}
 			return tw.Flush()
 		},

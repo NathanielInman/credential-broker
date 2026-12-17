@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -67,7 +68,7 @@ func TestReadMissingAndMalformed(t *testing.T) {
 		t.Fatalf("missing file: %v %d %v", lines, bad, err)
 	}
 	in := `{"action":"get","ok":true}` + "\n\n" + `{"action":"se` + "\n" + `{"ok":true}` + "\n" + `{"action":"rm"}`
-	lines, bad, err = read(strings.NewReader(in), nil)
+	lines, bad, err = read(strings.NewReader(in), nil, nil)
 	if err != nil || bad != 2 || len(lines) != 2 || lines[1].Action != Rm {
 		t.Fatalf("read = %+v, %d bad, %v", lines, bad, err)
 	}
@@ -196,5 +197,44 @@ func TestHugeEntries(t *testing.T) {
 	}
 	if got := cut("日本語", 4); got != "日…" {
 		t.Fatalf("cut = %q", got)
+	}
+}
+
+func TestCopies(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "log.jsonl")
+	day := func(d int) time.Time { return time.Date(2026, 12, d, 12, 0, 0, 0, time.UTC) }
+	for _, e := range []Entry{
+		{TS: day(1), Action: Exec, Names: []string{"A", "B"}, OK: true, CopyTo: []string{"rime:/a.env"}},
+		{TS: day(2), Action: Exec, Names: []string{"A"}, OK: true, CopyTo: []string{"rime:/a.env", "hoarfrost:/a.env"}},
+		// Refused execs handed nothing out; exit lines carry no copy_to.
+		{TS: day(3), Action: Exec, Names: []string{"C"}, Error: "no_grant", CopyTo: []string{"rime:/c.env"}},
+		{TS: day(3), Action: Exec, Names: []string{"C"}, OK: true},
+		{TS: day(4), Action: ForgetCopy, Names: []string{"B"}, OK: true, CopyTo: []string{"rime:/a.env"}},
+		{TS: day(5), Action: Exec, Names: []string{"D"}, OK: true, CopyTo: []string{"rime:/d.env"}},
+		{TS: day(6), Action: ForgetCopy, Names: []string{"D"}, OK: true, CopyTo: []string{"rime:/d.env"}},
+		{TS: day(7), Action: Exec, Names: []string{"D"}, OK: true, CopyTo: []string{"rime:/d.env"}},
+	} {
+		if err := Append(file, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := Copies(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]Copy{
+		"A": {{"hoarfrost:/a.env", day(2)}, {"rime:/a.env", day(2)}},
+		"D": {{"rime:/d.env", day(7)}},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("Copies = %+v, want %+v", got, want)
+	}
+	for name, w := range want {
+		if !slices.EqualFunc(got[name], w, func(a, b Copy) bool { return a.Dest == b.Dest && a.At.Equal(b.At) }) {
+			t.Errorf("%s: %+v, want %+v", name, got[name], w)
+		}
+	}
+	if got, err := Copies(filepath.Join(t.TempDir(), "nope")); err != nil || len(got) != 0 {
+		t.Errorf("missing log: %v %v", got, err)
 	}
 }

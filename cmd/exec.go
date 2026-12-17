@@ -23,6 +23,7 @@ import (
 func newExecCmd() *cobra.Command {
 	var request bool
 	var reason string
+	var copyTo []string
 	c := &cobra.Command{
 		Use:   "exec NAME... -- CMD [ARGS...]",
 		Short: "Run CMD with secrets in its environment, redacting its output",
@@ -31,7 +32,11 @@ func newExecCmd() *cobra.Command {
 			"not a terminal, private values in it are replaced with [REDACTED:NAME].\n" +
 			"stdin, signals, and the exit status pass through.\n\n" +
 			"With --request, missing grants are asked for in a window on the human's\n" +
-			"desktop (see broker request), showing CMD, and CMD runs once granted.",
+			"desktop (see broker request), showing CMD, and CMD runs once granted.\n\n" +
+			"--copy-to DEST records, in this exec's audit log line, that CMD copies\n" +
+			"the secrets to DEST (free text, such as host:/path). Broker does not copy\n" +
+			"anything; broker ls lists the copies, and set names them when the value\n" +
+			"changes.",
 		GroupID: groupAgent,
 		Args:    execArgs,
 		RunE: func(c *cobra.Command, args []string) error {
@@ -41,7 +46,7 @@ func newExecCmd() *cobra.Command {
 			// ok means its secrets were handed out. An exit entry follows
 			// once the child is done, so an exec without one is still
 			// running or had broker killed under it.
-			e := audit.Entry{Action: audit.Exec, Names: names, Cmd: argv[0]}
+			e := audit.Entry{Action: audit.Exec, Names: names, Cmd: argv[0], Reason: reason, CopyTo: copyTo}
 			v, err := openVault()
 			if err != nil {
 				record(c, e, err)
@@ -65,12 +70,14 @@ func newExecCmd() *cobra.Command {
 			}
 			started := time.Now()
 			err = runChild(c, argv, secrets)
+			e.CopyTo, e.Reason = nil, ""
 			recordExit(c, e, err, time.Since(started))
 			return err
 		},
 	}
 	c.Flags().BoolVar(&request, "request", false, "ask the human for missing grants in a desktop window, then run")
-	c.Flags().StringVar(&reason, "reason", "", "with --request, why you need them, shown to the human")
+	c.Flags().StringVar(&reason, "reason", "", "why you need them: logged, and shown to the human with --request")
+	c.Flags().StringArrayVar(&copyTo, "copy-to", nil, "record that CMD copies the secrets to DEST, e.g. host:/path (repeatable)")
 	return c
 }
 
@@ -78,6 +85,12 @@ func execArgs(c *cobra.Command, args []string) error {
 	dash := c.ArgsLenAtDash()
 	if dash < 1 || dash == len(args) {
 		return agenterr.New(agenterr.Usage, "usage: broker exec NAME... -- CMD [ARGS...]")
+	}
+	copyTo, _ := c.Flags().GetStringArray("copy-to")
+	for _, dest := range copyTo {
+		if strings.TrimSpace(dest) == "" {
+			return agenterr.New(agenterr.Usage, "--copy-to needs a destination, such as host:/path")
+		}
 	}
 	return nil
 }

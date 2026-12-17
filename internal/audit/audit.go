@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -38,6 +39,8 @@ const (
 	PhoneEnroll Action = "phone-enroll"
 	PhoneRm     Action = "phone-rm"
 	PhoneFCM    Action = "phone-fcm"
+	// ForgetCopy drops copies exec --copy-to recorded, once they are gone.
+	ForgetCopy Action = "forget-copy"
 	// Exit follows an exec whose child started: the child's status and how
 	// long it ran, under the same pid. An exec with no exit had broker
 	// killed before its child finished, or is still running.
@@ -67,6 +70,10 @@ type Entry struct {
 	Took string `json:"took,omitempty"`
 	// Reason is the agent's stated reason for a request.
 	Reason string `json:"reason,omitempty"`
+	// CopyTo is where an exec's command copies its secrets (exec
+	// --copy-to), or the copy a forget-copy drops. A record only: broker
+	// does not make the copy.
+	CopyTo []string `json:"copy_to,omitempty"`
 	// Via is where an approved request was approved: "desktop" for the
 	// request window, or "phone NAME" for an enrolled phone.
 	Via      string   `json:"via,omitempty"`
@@ -88,6 +95,7 @@ const (
 	maxCmd      = 1024
 	maxReason   = 4096
 	maxPath     = 4096
+	maxCopies   = 64
 	maxAncestry = 128
 )
 
@@ -109,6 +117,15 @@ func (e *Entry) bound() {
 		return ss
 	}
 	e.Names, e.Ancestry = list(e.Names, maxNames), list(e.Ancestry, maxAncestry)
+	if len(e.CopyTo) > maxCopies {
+		e.CopyTo = append(slices.Clone(e.CopyTo[:maxCopies]), "…")
+	}
+	for i, d := range e.CopyTo {
+		if len(d) > maxPath {
+			e.CopyTo = slices.Clone(e.CopyTo)
+			e.CopyTo[i] = cut(d, maxPath)
+		}
+	}
 	e.Cmd, e.Reason, e.Cwd = cut(e.Cmd, maxCmd), cut(e.Reason, maxReason), cut(e.Cwd, maxPath)
 }
 
@@ -196,10 +213,12 @@ func Read(file string, keep func(Entry) bool) ([]Line, int, error) {
 		return nil, 0, err
 	}
 	defer f.Close()
-	return read(f, keep)
+	return read(f, nil, keep)
 }
 
-func read(r io.Reader, keep func(Entry) bool) ([]Line, int, error) {
+// read is Read on r. With match set, lines without it are passed over
+// undecoded, which is what keeps Copies quick on a long log.
+func read(r io.Reader, match []byte, keep func(Entry) bool) ([]Line, int, error) {
 	var out []Line
 	var bad int
 	br := bufio.NewReaderSize(r, 64<<10)
@@ -208,9 +227,12 @@ func read(r io.Reader, keep func(Entry) bool) ([]Line, int, error) {
 		if err != nil && err != io.EOF {
 			return out, bad, err
 		}
-		if long {
+		raw = bytes.TrimSpace(raw)
+		switch {
+		case long:
 			bad++
-		} else if raw = bytes.TrimSpace(raw); len(raw) > 0 {
+		case len(raw) == 0, match != nil && !bytes.Contains(raw, match):
+		default:
 			var e Entry
 			if json.Unmarshal(raw, &e) != nil || e.Action == "" {
 				bad++
@@ -222,6 +244,57 @@ func read(r io.Reader, keep func(Entry) bool) ([]Line, int, error) {
 			return out, bad, nil
 		}
 	}
+}
+
+// Copy is a place a secret was copied to, as exec --copy-to recorded it.
+type Copy struct {
+	Dest string    `json:"dest"`
+	At   time.Time `json:"at"`
+}
+
+// Copies returns, for each secret name, the copies recorded in file: the
+// destinations of every exec --copy-to that handed it out (ok), one per
+// destination with the latest time, less those a later forget-copy
+// dropped. Each name's copies are sorted by destination. A failed command
+// still counts, since broker cannot tell whether its copy landed.
+func Copies(file string) (map[string][]Copy, error) {
+	f, err := os.Open(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string][]Copy{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	lines, _, err := read(f, []byte(`"copy_to":`), func(e Entry) bool {
+		return e.OK && (e.Action == Exec || e.Action == ForgetCopy)
+	})
+	if err != nil {
+		return nil, err
+	}
+	at := map[string]map[string]time.Time{}
+	for _, l := range lines {
+		for _, name := range l.Names {
+			for _, dest := range l.CopyTo {
+				switch {
+				case l.Action == ForgetCopy:
+					delete(at[name], dest)
+				case at[name] == nil:
+					at[name] = map[string]time.Time{dest: l.TS}
+				case l.TS.After(at[name][dest]):
+					at[name][dest] = l.TS
+				}
+			}
+		}
+	}
+	out := map[string][]Copy{}
+	for name, dests := range at {
+		for dest, ts := range dests {
+			out[name] = append(out[name], Copy{Dest: dest, At: ts})
+		}
+		slices.SortFunc(out[name], func(a, b Copy) int { return strings.Compare(a.Dest, b.Dest) })
+	}
+	return out, nil
 }
 
 // readLine reads one line into memory of its own. One over maxLine is read

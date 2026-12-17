@@ -223,6 +223,8 @@ func newRestoreCmd() *cobra.Command {
 			case res.Log != "":
 				fmt.Fprintf(out, "kept the local audit log; the backup's is in %s\n", res.Log)
 			}
+			// Copies made since the backup hold values it does not.
+			noteCopies(c, e.Names)
 			return nil
 		},
 	}

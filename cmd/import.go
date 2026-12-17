@@ -65,6 +65,7 @@ func newImportCmd() *cobra.Command {
 			if werr := p.print(c.OutOrStdout(), file, dryRun); err == nil {
 				err = werr
 			}
+			noteCopies(c, e.Names)
 			return err
 		},
 	}

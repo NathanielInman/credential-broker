@@ -73,6 +73,7 @@ func newRoot(version string) *cobra.Command {
 		newInitCmd(),
 		newSetCmd(),
 		newRmCmd(),
+		newForgetCopyCmd(),
 		newGrantCmd(),
 		newRevokeCmd(),
 		newGetCmd(),

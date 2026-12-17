@@ -139,6 +139,9 @@ func entryRow(l audit.Line, running bool) logRow {
 	if l.Via != "" {
 		detail += " via " + l.Via
 	}
+	if len(l.CopyTo) > 0 {
+		detail = strings.TrimSpace(detail + " copy to " + strings.Join(l.CopyTo, ", "))
+	}
 	if running {
 		detail += " (running)"
 	}

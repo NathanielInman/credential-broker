@@ -420,6 +420,9 @@ Human-facing (rare):
 - `broker backup -o FILE [--generate-passphrase] [--include-log]` /
   `broker restore FILE [--identity FILE...] [--force]` (see below)
 - `broker log [--since DUR] [--name NAME] [--json]`
+- `broker forget-copy DEST [NAME...]`: stop listing the copy at DEST of
+  each NAME, or of every secret copied there (see
+  [Copies](#copies-outside-the-vault)). Needs a terminal, as `rm` does.
 - `broker bar [--once]` and `broker board [--tab TAB] [--center] [--json]`:
   Signal Box (see below).
 
@@ -427,10 +430,13 @@ Agent-facing (frequent, no prompts ever):
 
 - `broker ls [--json]`: name, tier, description, granted (bool), grant
   expiry, and `changed` for a grant whose value the vault has since
-  replaced (see [Grants](#grants-kernel-keyring)). Never values.
+  replaced (see [Grants](#grants-kernel-keyring)), and `copies`: where
+  exec `--copy-to` recorded copies, each `{"dest","at"}` (see
+  [Copies](#copies-outside-the-vault)). Never values.
 - `broker exec NAME... -- CMD [ARGS...]`: run CMD with the named secrets added
   to its environment. Exit code, stdin, and signals pass through.
   `--request [--reason TEXT]` asks for missing grants first (below).
+  `--copy-to DEST` (repeatable) records where CMD copies the secrets.
 - `broker request NAME... [--for DUR] [--reason TEXT] [--timeout 2m]`: ask
   for grants in the request window and wait. Blocks on the human, but never
   prompts in the terminal.
@@ -691,10 +697,12 @@ and talks to the key itself.
 
 ## Audit log
 
-One JSON object per line: `ts`, `action` (`init|set|rm|grant|revoke|get|exec|exit|import|backup|restore|request|phone-enroll|phone-rm|phone-fcm`),
+One JSON object per line: `ts`, `action` (`init|set|rm|grant|revoke|get|exec|exit|import|backup|restore|request|phone-enroll|phone-rm|phone-fcm|forget-copy`),
 `names`, `tier`, `for` (a grant's duration), `ok`, `error`, `cwd`, `cmd`
 (exec's child argv[0] only), `status` and `took` (exit's child status and
-run time), `via` (where a request was approved), `pid`, and `ancestry`: the process chain from
+run time), `reason` (an agent's stated reason, on request and exec),
+`copy_to` (exec's `--copy-to` destinations, forget-copy's DEST), `via`
+(where a request was approved), `pid`, and `ancestry`: the process chain from
 `/proc/<pid>/stat` + `comm` up to pid 1, e.g.
 `["broker","bash","claude","zsh","alacritty"]`, so it shows which agent
 asked. Never log values. Log failures too (a denied `no_grant` is the most
@@ -758,6 +766,30 @@ useful line in the file).
     with its pid follows, and its pid is a live process with broker's
     name (not this one). A reused pid can be marked by mistake; an exec
     with no exit and no live broker is one whose broker was killed.
+
+## Copies outside the vault
+
+Unattended jobs on other machines (the NAS) need some secrets copied there,
+and a copy is out of broker's control from then on. Broker does not make
+copies or guard them; it remembers where they are, so a rotated secret
+names its stale copies.
+
+- `broker exec --copy-to DEST NAME... -- CMD` runs exactly as exec does
+  (tiers, grants, `--request`, redaction). DEST is free text (`host:/path`)
+  that goes in the exec's audit line as `copy_to`. CMD does the copying.
+  The exit line does not repeat it.
+- Copies are read from the audit log, no index beside it: each `ok` exec
+  with `copy_to` adds (NAME, DEST) for its names at its time, latest time
+  per destination wins, and an `ok` forget-copy with that DEST removes it.
+  `ok` means the secrets were handed out; a failed command still counts,
+  since broker cannot tell whether its copy landed. Only lines holding
+  `"copy_to":` are decoded, so `ls` stays quick on a long log. Logs kept
+  aside by restore (`log.restored-*.jsonl`) are not read.
+- `ls` lists them (`copies` in `--json`, a second table in text).
+  `set`, `import` and `restore` print `NAME was also copied to DEST on
+  DATE; update it there` for each copy of a name whose value they stored.
+- `forget-copy` is the human's, as `rm` is: an agent must not be able to
+  hide where a secret went. It logs the names it forgot.
 
 ## Import
 
