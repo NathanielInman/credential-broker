@@ -27,6 +27,8 @@ description: Credentials through the `broker` CLI. Use whenever a task needs an 
    Written straight into the arguments (`-- curl -H "Authorization: Bearer $GITHUB_TOKEN" ...`), the variable expands in your own shell first, where it is empty.
 3. **Read the result** by exit status and stderr (next section).
 
+When the task will use the same secret again and again over a long run (a publish loop, a series of deploys), ask for a grant sized to the run before the first use, so one approval covers it: `broker request --reason "WHY" --for 4h NAME...`.
+
 To extend a live grant (the human is stepping away and the task will outlast it), ask with an explicit duration: `broker request --reason "WHY" --for 8h NAME...` (24h at most). If the grant ends sooner than that, the human gets a window to approve the longer grant, as above; if it already lasts about that long, nothing opens and nothing prints. Without `--for`, a live grant is left alone.
 
 Private values in the child's stdout and stderr come back as `[REDACTED:NAME]`. That is expected: the command saw the real value and worked. Leave the value unrecovered. Public values are not redacted, and `broker get NAME` prints a public one.
@@ -56,7 +58,7 @@ If a credential the task needs is missing from `ls`, ask the human to store it (
 | child's | (none) | the command ran | treat it as the command's result |
 | 77 | `no_grant` | private secret not granted, the grant expired, or its value changed since it was granted (those are listed in `changed`) | without `--request`: rerun with it. With it, the `message` says there is no request window (no desktop, or broker-dialog missing or crashing, and no phone enrolled): ask the human to run `ask_human` verbatim; retry after they confirm |
 | 77 | `denied` | the human turned the request down | stop; tell the human what is blocked and why; request again only if they say so |
-| 75 | `request_timeout` | nobody answered the window | tell the human the request is waiting, with `ask_human` as the terminal alternative; retry once they reply (they may grant it from Signal Box's Asks tab, so check `broker ls --json` first) |
+| 75 | `request_timeout` | nobody answered the window, usually because the human was away | say in one line that the request timed out and you will ask again when they reply; when they do ("reask"), check `broker ls --json` (they may have granted it from Signal Box's Asks tab) and rerun the same `--request` command. Hand them `ask_human` only if they ask for a command to run |
 | 78 | `unknown_secret` | `names` are not in the vault | recheck `broker ls --json`; if absent, ask the human to `broker set` it |
 | 75 | `needs_human` | you ran a human command (`get` private, `grant`, `set`, `rm`, ...) | ask the human to run `ask_human` |
 | 66 | `no_vault` | broker is not set up | ask the human to run `ask_human` |
