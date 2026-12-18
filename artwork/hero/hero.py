@@ -761,7 +761,7 @@ PANELS = {**{k: (lambda k=k: panel(STATES[k])) for k in STATES},
 # the story below it.
 
 from bar import BAR_Y, W as DESK_W  # noqa: E402
-from svgkit import CAUTION, DIM, FG, FROST, GO, Svg, at, visible_points  # noqa: E402
+from svgkit import CAUTION, CUT, DIM, FG, FROST, GO, Svg, at, visible_points  # noqa: E402
 
 T = 16.0  # loop seconds
 ASK = 1.3  # broker exec --request finds no grant and asks
@@ -869,13 +869,16 @@ hero.rest = hero.to_canvas((TX + TW - 90, TY + TH - 50), 0)
 
 # The page's toast, centered 24px off the bottom of the panel's surface (the
 # whole screen above the bar), over the panel; it goes when the surface
-# hides after the close.
+# hides after the close. It slides in solid (half faded, the footer reads
+# through it), and like the panel it paints nothing on the bar's strip.
 tst = toast(TOAST)
 shown_from, gone = CLICK_REVOKE + LAG + 0.05, CLICK_OUT + 0.05 + 0.17
-hidden, up = {"opacity": "0", "transform": "translateY(10px)"}, {"opacity": "1", "transform": "translateY(0px)"}
-name = svg.frames([(0.0, hidden), (shown_from, hidden), (shown_from + 0.22, up), (gone, up), (gone + 0.01, hidden)])
-hero.over.append(f'<g class="a" style="animation-name:{name}" opacity="{1 if shown_from < STILL < gone else 0}">'
-                 f'<g transform="translate({DESK_W / 2 - tst.w / 2:.1f},{BAR_Y - 24 - tst.h:.1f})">{tst.svg}</g></g>')
+low = {"opacity": "1", "transform": "translateY(10px)"}
+hidden, up = {**low, "opacity": "0"}, {**low, "transform": "translateY(0px)"}
+name = svg.frames([(0.0, hidden), (shown_from, hidden), (shown_from + CUT, low), (shown_from + 0.22, up), (gone, up), (gone + CUT, hidden)])
+hero.defs.append(f'<clipPath id="toast-above-bar"><rect width="{DESK_W}" height="{BAR_Y}"/></clipPath>')
+hero.over.append(f'<g clip-path="url(#toast-above-bar)"><g class="a" style="animation-name:{name}" opacity="{1 if shown_from < STILL < gone else 0}">'
+                 f'<g transform="translate({DESK_W / 2 - tst.w / 2:.1f},{BAR_Y - 24 - tst.h:.1f})">{tst.svg}</g></g></g>')
 
 result = hero.render()
 Path(__file__).resolve().parents[1].joinpath("hero.svg").write_text(result, encoding="utf-8")
