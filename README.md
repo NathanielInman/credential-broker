@@ -266,10 +266,10 @@ sudo pacman -S gtk4-layer-shell webkitgtk-6.0   # only for Signal Box
 # (and libgtk4-layer-shell-dev libwebkitgtk-6.0-dev for Signal Box, Debian 13 or Ubuntu 25.04 and newer)
 ```
 
-On Arch, `packaging/aur/lamproom-credential-broker-bin` packages the release build (all three binaries, GTK and WebKitGTK as dependencies, the YubiKey tools, and `gtk4-layer-shell` and `webkitgtk-6.0` for Signal Box, as optional ones). Until it's on the AUR, install it from a clone:
+On Arch, `lamproom-credential-broker-bin` packages the release build (all three binaries, with the YubiKey tools and Signal Box's `gtk4-layer-shell` and `webkitgtk-6.0` as optional dependencies). Add [Lamproom/pkgbuilds](https://github.com/Lamproom/pkgbuilds#install) to your paru config once, then:
 
 ```sh
-cd packaging/aur/lamproom-credential-broker-bin && makepkg -si
+paru -Sy --pkgbuilds && paru -S lamproom-credential-broker-bin
 ```
 
 The window has a fixed size, which Hyprland and most tiling compositors already float. Its Wayland app id is `broker` if you want a rule anyway (`windowrulev2 = float, class:^(broker)$`).
